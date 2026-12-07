@@ -137,6 +137,8 @@ $('importFile').onchange = async e => {
       createFile('doc', name, { html: res.value });
     } else if (ext === 'html') createFile('doc', name, { html: await f.text() });
     else if (ext === 'txt') createFile('doc', name, { html: (await f.text()).split('\n').map(l => `<p>${esc(l) || '<br>'}</p>`).join('') });
+    else if (ext === 'pptx') { const { importPptx } = await import('./pptx-import.js'); toast('Sunum içe aktarılıyor…'); createFile('slides', name, await importPptx(f)); }
+    else if (ext === 'pdf') { location.hash = '#pdf'; toast('PDF ekranında “PDF aç ve düzenle” ile açabilirsin'); }
     else if (['xlsx', 'xls', 'csv'].includes(ext)) {
       await loadScript(LIBS.xlsx);
       createFile('sheet', name, sheetFromWorkbook(window.XLSX.read(await f.arrayBuffer())));

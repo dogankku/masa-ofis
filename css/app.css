@@ -304,6 +304,8 @@ mark.hit{background:#ffe066}
 .stage-col .stage-wrap{flex:1;min-height:0}
 .notes{height:92px;margin:0 18px 12px;padding:10px 14px;border-radius:var(--r);border:1px solid var(--line);background:var(--glass);color:var(--ink);resize:vertical;outline:none;font-size:14px}
 .notes:focus{border-color:var(--c-slides)}
+.el.vid{background:#000;border-radius:4px;overflow:hidden}
+.el .vtag{position:absolute;left:8px;top:8px;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;pointer-events:none}
 .guides{position:absolute;inset:0;pointer-events:none}
 .guides.gx::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed #ff4fd8}
 .guides.gy::after{content:"";position:absolute;top:50%;left:0;right:0;border-top:1px dashed #ff4fd8}

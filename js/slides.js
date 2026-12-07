@@ -70,6 +70,7 @@ export function Slides(ctx) {
     const h = present ? '' : '<span class="handle"></span>';
     if (el.type === 'text') return `<div class="el text" data-id="${el.id}"${anim} style="${base}font-size:${el.size}px;color:${el.color};text-align:${el.align || 'left'};font-weight:${el.bold ? 700 : 400};font-style:${el.italic ? 'italic' : 'normal'};text-decoration:${el.underline ? 'underline' : 'none'};font-family:${el.font || 'inherit'};line-height:${el.lh || 1.25}${el.fill ? `;background:${el.fill};border-radius:10px` : ''}">${el.html}${h}</div>`;
     if (el.type === 'image') return `<div class="el" data-id="${el.id}"${anim} style="${base}"><img src="${el.src}" alt="" style="border-radius:${el.radius || 0}px">${h}</div>`;
+    if (el.type === 'video') { const yt = /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{6,})/.exec(el.src || ''); return `<div class="el vid" data-id="${el.id}"${anim} style="${base}">${yt ? `<iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen style="width:100%;height:100%;border:0;${present ? '' : 'pointer-events:none'}"></iframe>` : `<video src="${el.src}" ${present ? 'controls' : 'muted'} preload="metadata" style="width:100%;height:100%;object-fit:contain;background:#000;${present ? '' : 'pointer-events:none'}"></video>`}${present ? '' : '<span class="vtag">▶ Video</span>'}${h}</div>`; }
     if (el.type === 'table') return `<div class="el text tbl" data-id="${el.id}"${anim} style="${base}font-size:${el.size || 18}px;color:${el.color};font-family:${el.font || 'inherit'}">${el.html}${h}</div>`;
     if (el.shape === 'line') return `<div class="el" data-id="${el.id}"${anim} style="${base}"><div style="position:absolute;left:0;right:0;top:50%;height:${el.stroke || 4}px;margin-top:-${(el.stroke || 4) / 2}px;background:${el.fill};border-radius:4px"></div>${h}</div>`;
     const radius = el.shape === 'ellipse' ? '50%' : el.shape === 'round' ? '18px' : '0';
@@ -360,6 +361,11 @@ export function Slides(ctx) {
   });
   button(g, '◆ Şekil', 'Şekil ekle', e => popup(e.currentTarget, Object.entries(SHAPES).map(([k, l]) => ({ label: l, run: () => addEl(k === 'line' ? { type: 'shape', shape: 'line', x: 300, y: 260, w: 360, h: 20, fill: theme().accent, stroke: 4 } : { type: 'shape', shape: k, x: 380, y: 200, w: 200, h: 140, fill: theme().accent }) }))), 'wide-btn');
   button(g, '▦ Tablo', 'Tablo ekle', insertTable, 'wide-btn');
+  g = group(R['Ekle'], 'Medya');
+  button(g, '🎬 Video', 'Video dosyası ya da YouTube bağlantısı ekle', e => popup(e.currentTarget, [
+    { label: '📁 Bilgisayardan video', run: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/mp4,video/webm'; i.onchange = async () => { const f = i.files[0]; if (!f) return; if (f.size > 25 * 1048576) { toast('Video en fazla 25 MB olabilir'); return; } addEl({ type: 'video', src: await readAsDataURL(f), x: 160, y: 90, w: 640, h: 360 }); }; i.click(); } },
+    { label: '▶ YouTube bağlantısı', run: async () => { const v = await modal('YouTube videosu', [{ name: 'u', label: 'Video bağlantısı', placeholder: 'https://www.youtube.com/watch?v=…' }], { ok: 'Ekle' }); if (v?.u && /youtu/.test(v.u)) addEl({ type: 'video', src: v.u.trim(), x: 160, y: 90, w: 640, h: 360 }); else if (v) toast('Geçerli bir YouTube bağlantısı girin'); } },
+  ]), 'wide-btn');
   g = group(R['Ekle'], 'Simgeler');
   button(g, '☺ Simge', 'Emoji/simge ekle', e => { const m = popup(e.currentTarget, []); m.classList.add('symgrid'); for (const s of '✓ ✗ ★ ⚡ 🚀 💡 📈 📊 🎯 ✅ ❌ ⭐ 🔥 💰 🏆 📌 ⏱ 🔒 🌍 💬 👍 ❤ ➜ ●'.split(' ')) { const b = document.createElement('button'); b.textContent = s; b.onclick = () => { m.remove(); addEl(T(0, 430, 220, 100, 100, s, 64, theme().accent, { align: 'center' })); }; m.appendChild(b); } }, 'wide-btn');
 
@@ -407,6 +413,7 @@ export function Slides(ctx) {
       for (const el of s.els) {
         const pos = { x: inch(el.x), y: inch(el.y), w: inch(el.w), h: inch(el.h), rotate: el.rot || 0 };
         if (el.type === 'image') sl.addImage({ data: el.src, ...pos });
+        else if (el.type === 'video') { if (/youtu/.test(el.src)) { const id = /(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/.exec(el.src)?.[1]; if (id) sl.addMedia({ type: 'online', link: `https://www.youtube.com/embed/${id}`, ...pos }); } else sl.addMedia({ type: 'video', data: el.src, extn: el.src.startsWith('data:video/webm') ? 'webm' : 'mp4', ...pos }); }
         else if (el.type === 'shape' && el.shape === 'line') sl.addShape('line', { x: pos.x, y: inch(el.y + el.h / 2), w: pos.w, h: 0, line: { color: hex(el.fill), width: el.stroke || 4 } });
         else if (el.type === 'shape') sl.addShape(shapeName[el.shape] || 'rect', { ...pos, fill: { color: hex(el.fill), transparency: el.fill?.length === 9 ? 80 : 0 }, line: { color: hex(el.fill) } });
         else if (el.type === 'table') {
