@@ -33,3 +33,13 @@ GitHub Pages'e doğrudan konabilir.
 2. Hesap türü: "Herhangi bir kuruluş dizinindeki hesaplar ve kişisel Microsoft hesapları"
 3. Yeniden yönlendirme: **Tek sayfalı uygulama (SPA)** → `https://dogankku.github.io/masa-ofis/ms-auth.html`
 4. Uygulama (istemci) kimliğini Masa Ofis › Posta ekranına yapıştır (ya da `js/ms.js` içindeki `DEFAULT_CLIENT_ID`'ye yaz).
+
+## v0.5
+- **Şerit menü** (Giriş / Ekle / Düzen / Gözden Geçir / Görünüm …) tüm düzenleyicilerde.
+- **Belge:** sayfa yapısı (boyut, yön, kenar boşluğu, sütunlar), üst/alt bilgi, yazdırırken sayfa numarası, sayfa sonu, içindekiler, dipnot, yorumlar, izlenen değişiklikler (kabul/ret), satır aralığı, biçim boyacısı, büyük/küçük harf, simgeler, yakınlaştırma, odak modu.
+- **Tablo:** çoklu sayfa ve `Sayfa2!A1` başvuruları, filtre, koşullu biçimlendirme (renk ölçeği, veri çubuğu…), bölmeleri dondur, birleştir, kenarlık, sütun genişliği, ondalık, özet tablo (pivot), yinelenenleri kaldır, bul/değiştir, 70+ fonksiyon (ÇAPRAZARA, EĞERHATA, ÇOKETOPLA…).
+- **Sunum:** 7 tema, 8 düzen, tablo/şekil/çizgi/simge, geçişler, giriş animasyonları, konuşmacı notları, gizli slayt, sunum araç çubuğu ve süre, PDF ve .pptx (notlarla) dışa aktarma.
+- **Not Defteri:** not defterleri, şablonlar, yapılacaklar, #etiketler, arama, sabitleme, bulut eşitleme.
+- **Toplantı kaydı:** ortamı dinler, canlı yazıya döker (Chrome/Edge), ses kaydı; bitince özet, kararlar, yapılacaklar ve tam dökümle not oluşturur.
+- **PDF:** aç, metin/vurgu/çizim/dikdörtgen/beyazla kapat/imza/resim ekle, sayfa döndür/sil/çoğalt/sırala, birleştir, form doldur, metni belgeye aktar, resimlerden ve belgeden PDF oluştur. Kütüphaneler `vendor/` içinde, internet gerekmez.
+- **Mesajlar:** her yere yaz (WhatsApp, Telegram, X, e-posta, SMS), Telegram botu ile uygulama içinde iki yönlü sohbet, X taslakları ve zincire bölme.

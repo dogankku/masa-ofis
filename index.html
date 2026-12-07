@@ -20,6 +20,7 @@
     <div class="rail-items">
       <a href="#ana" data-view="home" style="--c:var(--c-home)" title="Ana sayfa"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Ana sayfa</span></a>
       <a href="#posta" data-view="mail" style="--c:var(--c-mail)" title="Posta"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Posta</span><b class="badge" id="mailBadge" hidden></b></a>
+      <a href="#mesajlar" data-view="messages" style="--c:var(--c-msg)" title="Mesajlar"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8M8 13h5"/></svg><span>Mesajlar</span><b class="badge" id="msgBadge" hidden></b></a>
       <a href="#takvim" data-view="calendar" style="--c:var(--c-cal)" title="Takvim"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Takvim</span></a>
       <a href="#kisiler" data-view="people" style="--c:var(--c-people)" title="Kişiler"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 20c0-3-2-5-5-5"/></svg><span>Kişiler</span></a>
       <a href="#notlar" data-view="notes" style="--c:var(--c-notes)" title="Not Defteri"><svg viewBox="0 0 24 24"><path d="M5 3h12a2 2 0 0 1 2 2v16l-4-3-4 3-4-3-4 3V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h4"/></svg><span>Notlar</span></a>
@@ -27,6 +28,7 @@
       <a href="#belgeler" data-view="files" data-type="doc" style="--c:var(--c-doc)" title="Belgeler"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg><span>Belgeler</span></a>
       <a href="#tablolar" data-view="files" data-type="sheet" style="--c:var(--c-sheet)" title="Tablolar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><span>Tablolar</span></a>
       <a href="#sunumlar" data-view="files" data-type="slides" style="--c:var(--c-slides)" title="Sunumlar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8M7 12l3-3 3 2 4-4"/></svg><span>Sunumlar</span></a>
+      <a href="#pdf" data-view="pdf" style="--c:var(--c-pdf)" title="PDF"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M8.5 16.5c2-1 3.5-4 3.5-6.5 0-1-1-1-1 0 0 3 3 6 6 6.5"/></svg><span>PDF</span></a>
     </div>
     <button id="accountBtn" class="rail-account" title="Hesap"><span id="avatar">?</span></button>
   </nav>
@@ -91,6 +93,8 @@
     <section id="calendar" class="view" hidden></section>
     <section id="people" class="view" hidden></section>
     <section id="notes" class="view" hidden></section>
+    <section id="pdf" class="view" hidden></section>
+    <section id="messages" class="view" hidden></section>
 
     <!-- Düzenleyici -->
     <section id="editor" class="view" hidden>

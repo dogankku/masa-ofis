@@ -9,6 +9,8 @@ import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initial
 import { showCalendar, todayEvents, hm } from './calendar.js';
 import { showPeople } from './people.js';
 import { showNotes, flushNotes } from './notes.js';
+import { showPdf } from './pdf.js';
+import { showMessages, stopMessages } from './messages.js';
 
 const MODULES = { doc: Writer, sheet: Sheet, slides: Slides };
 const TYPE_INFO = {
@@ -16,7 +18,7 @@ const TYPE_INFO = {
   sheet: { letter: 'T', label: 'Tablo', plural: 'Tablolar', untitled: 'Adsız tablo', color: 'var(--c-sheet)', route: 'tablolar' },
   slides: { letter: 'S', label: 'Sunum', plural: 'Sunumlar', untitled: 'Adsız sunum', color: 'var(--c-slides)', route: 'sunumlar' },
 };
-const ROUTES = { ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', notlar: 'notes', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
+const ROUTES = { ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', notlar: 'notes', pdf: 'pdf', mesajlar: 'messages', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
 const ROUTE_TYPE = { belgeler: 'doc', tablolar: 'sheet', sunumlar: 'slides' };
 const $ = id => document.getElementById(id);
 let current = null; // açık dosya { file, instance }
@@ -217,7 +219,8 @@ window.addEventListener('beforeunload', () => current && saveNow());
 // ---------- Yönlendirme ----------
 function showView(name) {
   if ($('notes').hidden === false && name !== 'notes') flushNotes();
-  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'editor']) $(v).hidden = v !== name;
+  if (name !== 'messages') stopMessages();
+  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'pdf', 'messages', 'editor']) $(v).hidden = v !== name;
   $('topbar').hidden = name === 'editor';
 }
 function markRail(key) {
@@ -230,12 +233,14 @@ function route() {
   closeEditor();
   const view = ROUTES[h] || 'home';
   showView(view); markRail(ROUTES[h] ? h : 'ana');
-  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', notes: 'Not Defteri', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
+  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', notes: 'Not Defteri', pdf: 'PDF', messages: 'Mesajlar', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
   if (view === 'home') renderHome();
   if (view === 'files') { filesType = ROUTE_TYPE[h]; $('filesSearch').value = ''; renderFiles(); }
   if (view === 'mail') showMail($('mail'));
   if (view === 'calendar') showCalendar($('calendar'));
   if (view === 'people') showPeople($('people'));
+  if (view === 'messages') showMessages($('messages'));
+  if (view === 'pdf') showPdf($('pdf'), { createDoc: (title, html) => createFile('doc', title, { html }) });
   if (view === 'notes') { const id = sessionStorage.getItem('masa-ofis-open-note'); sessionStorage.removeItem('masa-ofis-open-note'); showNotes($('notes'), id); }
 }
 function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); }
@@ -261,6 +266,8 @@ async function openPalette(prefill = '') {
     { g: 'Git', t: 'Tablolar', k: 'tablolar', c: 'var(--c-sheet)', l: 'T', run: () => location.hash = '#tablolar' },
     { g: 'Git', t: 'Sunumlar', k: 'sunumlar', c: 'var(--c-slides)', l: 'S', run: () => location.hash = '#sunumlar' },
     { g: 'Git', t: 'Tanıtım sayfası', k: 'tanıtım hakkında', c: 'var(--c-home)', l: 'i', run: () => location.href = 'tanitim/' },
+    { g: 'Git', t: 'Mesajlar (WhatsApp, Telegram, X)', k: 'mesaj whatsapp telegram twitter x sms', c: 'var(--c-msg)', l: '✦', run: () => location.hash = '#mesajlar' },
+    { g: 'Git', t: 'PDF araçları', k: 'pdf düzenle birleştir imza oluştur', c: 'var(--c-pdf)', l: 'P', run: () => location.hash = '#pdf' },
     { g: 'Git', t: 'Not Defteri', k: 'notlar not defteri onenote', c: 'var(--c-notes)', l: '✎', run: () => location.hash = '#notlar' },
     { g: 'Oluştur', t: 'Toplantı kaydı başlat', k: 'toplantı kayıt dinle yazıya dök', c: 'var(--c-notes)', l: '●', run: () => { sessionStorage.setItem('masa-ofis-meeting', '1'); location.hash = '#notlar'; } },
     ...noteFiles.map(f => ({ g: 'Notlar', t: f.title || 'Başlıksız not', k: f.title + ' not', c: 'var(--c-notes)', l: '✎', sub: relTime(f.updated), run: () => { sessionStorage.setItem('masa-ofis-open-note', f.id); location.hash = '#notlar'; if (!$('notes').hidden) showNotes($('notes'), f.id); } })),

@@ -71,12 +71,15 @@ function showDetail(id) {
       </dl>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${c.email ? '<button class="btn grad" id="pMail">✉ E-posta yaz</button>' : ''}
+        ${c.phone ? '<button class="btn" id="pWa" style="color:#25d366">◉ WhatsApp</button><button class="btn" id="pSms">💬 SMS</button>' : ''}
         ${c.source === 'local' ? '<button class="btn" id="pEdit">Düzenle</button><button class="btn danger" id="pDel">Sil</button>' : ''}
       </div>
     </div>`;
   const q = s => st.root.querySelector(s);
   q('#pBack').onclick = () => st.root.querySelector('.people').classList.remove('reading');
   q('#pMail')?.addEventListener('click', () => openCompose({ to: c.email }));
+  q('#pWa')?.addEventListener('click', async () => { const { links } = await import('./messages.js'); window.open(links.whatsapp('', c.phone), '_blank', 'noopener'); });
+  q('#pSms')?.addEventListener('click', async () => { const { links } = await import('./messages.js'); location.href = links.sms('', c.phone); });
   q('#pEdit')?.addEventListener('click', () => editForm(c));
   q('#pDel')?.addEventListener('click', () => { if (confirm('Kişi silinsin mi?')) { local.save(local.all().filter(x => x.id !== c.id)); st.sel = null; load(); st.root.querySelector('#pDetail').innerHTML = '<div class="placeholder">Kişi silindi</div>'; } });
 }
