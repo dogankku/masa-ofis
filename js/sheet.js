@@ -4,7 +4,7 @@ import { createEvaluator, formatValue, addr, colName, parseRef, shiftRefs, Formu
 import { download, loadScript, LIBS, toast, esc } from './store.js';
 
 const ROW_H = 26, HEAD_W = 48, DEF_W = 100;
-const newSheet = name => ({ name, cells: {}, styles: {}, rows: 100, cols: 26, colW: {}, merges: [], freeze: { r: 0, c: 0 }, cf: [], filter: null });
+const newSheet = name => ({ name, cells: {}, styles: {}, rows: 100, cols: 26, colW: {}, rowH: {}, merges: [], freeze: { r: 0, c: 0 }, cf: [], filter: null, charts: [], valid: [], notes: {} });
 
 export function sheetFromWorkbook(wb) {
   const sheets = wb.SheetNames.map(n => {
@@ -51,7 +51,7 @@ export function Sheet(ctx) {
   body.innerHTML = `
     <div class="formula-bar"><span class="addr">A1</span><button class="fxbtn" title="Fonksiyon ekle">fx</button><input spellcheck="false" list="fnList" placeholder="Değer ya da =TOPLA(A1:A5)"></div>
     <datalist id="fnList">${FUNCTION_NAMES.map(n => `<option value="=${n}(">`).join('')}</datalist>
-    <div class="grid-wrap" style="flex:1;overflow:auto;position:relative"><input class="sink" aria-label="Hücre girişi" autocomplete="off" style="position:fixed;left:-9999px;top:0;width:10px;opacity:0"><table class="grid"></table></div>
+    <div class="grid-wrap" style="flex:1;overflow:auto;position:relative"><input class="sink" aria-label="Hücre girişi" autocomplete="off" style="position:fixed;left:-9999px;top:0;width:10px;opacity:0"><table class="grid"></table><div class="chart-layer"></div></div>
     <div class="sheet-tabs"><button class="icon-btn addsheet" title="Yeni sayfa">+</button><div class="stabs"></div></div>`;
   const addrBox = body.querySelector('.addr');
   const fbar = body.querySelector('.formula-bar input');
@@ -59,9 +59,11 @@ export function Sheet(ctx) {
   const table = body.querySelector('.grid');
   const sink = body.querySelector('.sink');
   const tabsEl = body.querySelector('.stabs');
+  const layer = body.querySelector('.chart-layer');
   let tabStart = null;
 
   const colW = c => S.colW[c] || DEF_W;
+  const rowH = r => S.rowH[r] || ROW_H;
   const td = (r, c) => table.rows[r + 1]?.cells[c + 1];
   const mergeAt = (r, c) => S.merges.map(rangeOf).find(b => inBox(b, r, c));
 
@@ -70,12 +72,13 @@ export function Sheet(ctx) {
     for (let c = 0; c < S.cols; c++) h += `<th data-col="${c}">${colName(c)}<span class="rsz"></span></th>`;
     h += '</tr></thead><tbody>';
     for (let r = 0; r < S.rows; r++) {
-      h += `<tr><th data-row="${r}">${r + 1}</th>`;
+      h += `<tr${S.rowH[r] ? ` style="height:${S.rowH[r]}px"` : ''}><th data-row="${r}">${r + 1}<span class="rszr"></span></th>`;
       for (let c = 0; c < S.cols; c++) h += `<td data-r="${r}" data-c="${c}"></td>`;
       h += '</tr>';
     }
     table.innerHTML = h + '</tbody>';
     table.style.width = (HEAD_W + Array.from({ length: S.cols }, (_, c) => colW(c)).reduce((a, b) => a + b, 0)) + 'px';
+    layer.style.width = table.style.width;
     applyLayout(); recalc(); renderTabs();
   }
 
@@ -90,9 +93,10 @@ export function Sheet(ctx) {
     table.querySelectorAll('.frz').forEach(t => { t.classList.remove('frz', 'frz-r', 'frz-c'); t.style.removeProperty('top'); t.style.removeProperty('left'); });
     const { r: fr, c: fc } = S.freeze;
     const left = [HEAD_W]; for (let c = 1; c <= fc; c++) left.push(left[c - 1] + colW(c - 1));
+    const tops = [ROW_H]; for (let r = 1; r <= fr; r++) tops.push(tops[r - 1] + rowH(r - 1));
     for (let r = 0; r < Math.min(S.rows, Math.max(fr, fc ? S.rows : 0)); r++) {
       const row = table.rows[r + 1]; if (!row) continue;
-      const top = ROW_H + r * ROW_H;
+      const top = tops[r] ?? 0;
       if (r < fr) { const th = row.cells[0]; th.classList.add('frz', 'frz-r'); th.style.top = top + 'px'; }
       for (let c = 0; c < (r < fr ? S.cols : fc); c++) {
         const t = row.cells[c + 1]; if (!t) continue;
@@ -147,9 +151,12 @@ export function Sheet(ctx) {
       }
       for (const [prop, value] of Object.entries(css)) cell.style.setProperty(prop, value);
     }
+    table.querySelectorAll('td.has-note').forEach(t => { t.classList.remove('has-note'); t.removeAttribute('title'); });
+    for (const [k, txt] of Object.entries(S.notes || {})) { const p = parseRef(k); const t = td(p.r, p.c); if (t) { t.classList.add('has-note'); t.title = txt; } }
     renderFilter();
     paintSelection();
     updateStatus();
+    renderCharts();
   }
 
   // ----- Filtre -----
@@ -199,6 +206,9 @@ export function Sheet(ctx) {
     for (let c = b.c1; c <= Math.min(b.c2, S.cols - 1); c++) table.rows[0].cells[c + 1]?.classList.add('hl');
     td(active.r, active.c)?.classList.add('active');
     const a = addr(active.r, active.c);
+    table.querySelectorAll('.vbtn').forEach(x => x.remove());
+    const rule = validationAt(active.r, active.c);
+    if (rule?.type === 'list' && !editing) { const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = '▾'; b.title = 'Listeden seç'; td(active.r, active.c)?.appendChild(b); }
     addrBox.textContent = multi ? `${addr(b.r1, b.c1)}:${addr(b.r2, b.c2)}` : a;
     if (document.activeElement !== fbar) fbar.value = S.cells[a] ?? '';
     const st = S.styles[a] || {};
@@ -261,6 +271,7 @@ export function Sheet(ctx) {
     if (!editing) return;
     const { input, original, a } = editing;
     const v = input.value;
+    if (save && v !== original) { const err = validate(a, v); if (err) { toast(err); input.select(); return; } }
     editing = null; input.remove();
     if (save && v !== original) commit(() => setCell(a, v)); else recalc();
     focusGrid();
@@ -272,7 +283,7 @@ export function Sheet(ctx) {
   fbar.addEventListener('focus', () => { if (editing) finishEdit(true); });
   fbar.addEventListener('keydown', e => {
     const a = addr(active.r, active.c);
-    if (e.key === 'Enter') { e.preventDefault(); if (fbar.value !== (S.cells[a] ?? '')) commit(() => setCell(a, fbar.value)); fbar.blur(); select_(active.r + 1, active.c); focusGrid(); }
+    if (e.key === 'Enter') { e.preventDefault(); if (fbar.value !== (S.cells[a] ?? '')) { const err = validate(a, fbar.value); if (err) { toast(err); return; } commit(() => setCell(a, fbar.value)); } fbar.blur(); select_(active.r + 1, active.c); focusGrid(); }
     if (e.key === 'Escape') { fbar.value = S.cells[a] ?? ''; focusGrid(); }
   });
   const fxMenu = anchorEl => {
@@ -286,6 +297,8 @@ export function Sheet(ctx) {
   table.addEventListener('mousedown', e => {
     if (e.target.classList.contains('fbtn')) { e.preventDefault(); e.stopPropagation(); openFilterMenu(+e.target.dataset.fc, e.target); return; }
     if (e.target.classList.contains('rsz')) { e.preventDefault(); const c = +e.target.parentElement.dataset.col; resizing = { c, x: e.clientX, w: colW(c) }; return; }
+    if (e.target.classList.contains('rszr')) { e.preventDefault(); const r = +e.target.parentElement.dataset.row; resizing = { r, y: e.clientY, h: rowH(r) }; return; }
+    if (e.target.classList.contains('vbtn')) { e.preventDefault(); e.stopPropagation(); listPick(e.target); return; }
     const cell = e.target.closest('td');
     if (cell && !e.target.closest('input')) {
       e.preventDefault();
@@ -311,13 +324,16 @@ export function Sheet(ctx) {
   });
   const onMove = e => {
     if (!resizing) return;
+    if (resizing.r != null) { const h = Math.max(18, resizing.h + e.clientY - resizing.y); table.rows[resizing.r + 1].style.height = h + 'px'; resizing.nh = h; return; }
     const w = Math.max(30, resizing.w + e.clientX - resizing.x);
     table.querySelector('colgroup').children[resizing.c + 1].style.width = w + 'px';
     resizing.nw = w;
   };
   const onUp = () => {
     if (dragging) { dragging = false; updateStatus(); }
-    if (resizing?.nw) { const { c, nw } = resizing; resizing = null; commit(() => { S.colW[c] = nw; }, true); } else resizing = null;
+    if (resizing?.nw) { const { c, nw } = resizing; resizing = null; commit(() => { S.colW[c] = nw; }, true); }
+    else if (resizing?.nh) { const { r, nh } = resizing; resizing = null; commit(() => { S.rowH[r] = nh; }, true); }
+    else resizing = null;
   };
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp);
@@ -458,13 +474,17 @@ export function Sheet(ctx) {
     const cells = {}, styles = {};
     for (const [k, v] of Object.entries(S.cells)) { const p = parseRef(k); const n = fn(p.r, p.c); if (n) cells[addr(n.r, n.c)] = shiftRefs(v, fn); }
     for (const [k, v] of Object.entries(S.styles)) { const p = parseRef(k); const n = fn(p.r, p.c); if (n) styles[addr(n.r, n.c)] = v; }
-    S.cells = cells; S.styles = styles;
+    const notes = {}; for (const [k, v] of Object.entries(S.notes || {})) { const p = parseRef(k); const n = fn(p.r, p.c); if (n) notes[addr(n.r, n.c)] = v; }
+    S.cells = cells; S.styles = styles; S.notes = notes;
     const mapBox = s => { const b = rangeOf(s); const a = fn(b.r1, b.c1), z = fn(b.r2, b.c2); return a && z ? `${addr(a.r, a.c)}:${addr(z.r, z.c)}` : null; };
     S.merges = S.merges.map(mapBox).filter(Boolean);
     S.cf = S.cf.map(x => ({ ...x, range: mapBox(x.range) })).filter(x => x.range);
+    S.valid = S.valid.map(x => ({ ...x, range: mapBox(x.range) })).filter(x => x.range);
+    S.charts.forEach(ch => { const m = mapBox(ch.range); if (m) ch.range = m; });
   }
-  const insertRow = () => commit(() => { const at = rangeBox().r1; remap((r, c) => ({ r: r >= at ? r + 1 : r, c })); S.rows++; }, true);
-  const deleteRow = () => commit(() => { const { r1, r2 } = rangeBox(), n = r2 - r1 + 1; remap((r, c) => r >= r1 && r <= r2 ? null : { r: r > r2 ? r - n : r, c }); }, true);
+  const shiftRowH = fn => { const h = {}; for (const [k, v] of Object.entries(S.rowH)) { const n = fn(+k); if (n != null) h[n] = v; } S.rowH = h; };
+  const insertRow = () => commit(() => { const at = rangeBox().r1; remap((r, c) => ({ r: r >= at ? r + 1 : r, c })); shiftRowH(r => r >= at ? r + 1 : r); S.rows++; }, true);
+  const deleteRow = () => commit(() => { const { r1, r2 } = rangeBox(), n = r2 - r1 + 1; remap((r, c) => r >= r1 && r <= r2 ? null : { r: r > r2 ? r - n : r, c }); shiftRowH(r => r >= r1 && r <= r2 ? null : r > r2 ? r - n : r); }, true);
   const insertCol = () => commit(() => { const at = rangeBox().c1; remap((r, c) => ({ r, c: c >= at ? c + 1 : c })); S.cols++; const w = {}; for (const [k, v] of Object.entries(S.colW)) w[+k >= at ? +k + 1 : k] = v; S.colW = w; }, true);
   const deleteCol = () => commit(() => { const { c1, c2 } = rangeBox(), n = c2 - c1 + 1; remap((r, c) => c >= c1 && c <= c2 ? null : { r, c: c > c2 ? c - n : c }); const w = {}; for (const [k, v] of Object.entries(S.colW)) if (+k < c1) w[k] = v; else if (+k > c2) w[+k - n] = v; S.colW = w; }, true);
 
@@ -566,37 +586,143 @@ export function Sheet(ctx) {
     toast(removed ? `${removed} yinelenen satır kaldırıldı` : 'Yinelenen satır yok');
   }
 
-  // ----- Grafik -----
-  async function chart() {
+  // ----- Grafikler (tablonun içine yerleşir, veri değişince güncellenir) -----
+  const CHART_TYPES = [['bar', 'Sütun'], ['line', 'Çizgi'], ['pie', 'Pasta'], ['doughnut', 'Halka'], ['radar', 'Radar'], ['polarArea', 'Kutupsal']];
+  const PALETTE = ['#5b8cff', '#34d399', '#fb7c4a', '#a78bfa', '#fbbf24', '#38bdf8', '#f472b6'];
+  const charts = new Map(); // id -> Chart örneği
+  let chartLib = null;
+  function chartData(ch) {
+    const b = rangeOf(ch.range);
+    const head = [], labels = [], series = [];
+    for (let c = b.c1 + 1; c <= b.c2; c++) { head.push(String(val(addr(b.r1, c)) || colName(c))); series.push([]); }
+    for (let r = b.r1 + 1; r <= b.r2; r++) { const l = val(addr(r, b.c1)); if (l === '' && series.every((_, i) => val(addr(r, b.c1 + 1 + i)) === '')) continue; labels.push(String(formatValue(l))); for (let c = b.c1 + 1; c <= b.c2; c++) { const v = val(addr(r, c)); series[c - b.c1 - 1].push(typeof v === 'number' ? v : 0); } }
+    return { head, labels, series };
+  }
+  function chartConfig(ch) {
+    const { head, labels, series } = chartData(ch);
+    const round = /pie|doughnut|polarArea/.test(ch.type);
+    return { type: ch.type, data: { labels, datasets: series.map((d, i) => ({ label: head[i], data: d, backgroundColor: round ? PALETTE : PALETTE[i % 7] + (ch.type === 'line' ? '33' : ''), borderColor: round ? '#12141a' : PALETTE[i % 7], fill: ch.type === 'line' && ch.stacked, tension: .3, borderRadius: ch.type === 'bar' ? 5 : 0 })) },
+      options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, plugins: { title: { display: !!ch.title, text: ch.title, color: '#e8eaf0' }, legend: { labels: { color: '#c9ccd6' } } }, scales: round || ch.type === 'radar' ? {} : { x: { stacked: ch.stacked, ticks: { color: '#9aa0ae' }, grid: { color: 'rgba(255,255,255,.06)' } }, y: { stacked: ch.stacked, ticks: { color: '#9aa0ae' }, grid: { color: 'rgba(255,255,255,.06)' } } } } };
+  }
+  async function renderCharts() {
+    const list = S.charts || [];
+    for (const [id, inst] of charts) if (!list.some(c => c.id === id) || !layer.querySelector(`[data-ch="${id}"]`)) { inst.destroy(); charts.delete(id); }
+    layer.querySelectorAll('.xchart').forEach(n => { if (!list.some(c => c.id === n.dataset.ch)) n.remove(); });
+    if (!list.length) return;
+    if (!chartLib) { try { await loadScript(LIBS.chart); chartLib = window.Chart; } catch { return; } }
+    for (const ch of list) {
+      let node = layer.querySelector(`[data-ch="${ch.id}"]`);
+      if (!node) {
+        node = document.createElement('div'); node.className = 'xchart'; node.dataset.ch = ch.id;
+        node.innerHTML = `<div class="xbar"><span>${esc(ch.title || 'Grafik')}</span><button data-cm title="Grafik menüsü">⋯</button></div><div class="xbody"><canvas></canvas></div><i class="xh"></i>`;
+        layer.appendChild(node);
+      }
+      Object.assign(node.style, { left: ch.x + 'px', top: ch.y + 'px', width: ch.w + 'px', height: ch.h + 'px' });
+      node.querySelector('.xbar span').textContent = ch.title || 'Grafik';
+      const inst = charts.get(ch.id);
+      if (inst && inst.config.type === ch.type) { const cfg = chartConfig(ch); inst.data = cfg.data; inst.options = cfg.options; inst.update('none'); }
+      else { inst?.destroy(); charts.set(ch.id, new chartLib(node.querySelector('canvas'), chartConfig(ch))); }
+    }
+  }
+  function insertChart() {
     const b = rangeBox();
     if (b.r1 === b.r2 && b.c1 === b.c2) { toast('Önce grafik verisini seçin (ilk sütun etiket, ilk satır başlık)'); return; }
-    try { await loadScript(LIBS.chart); } catch { toast('Grafik kütüphanesi yüklenemedi'); return; }
-    const head = []; for (let c = b.c1 + 1; c <= b.c2; c++) head.push(String(val(addr(b.r1, c))));
-    const labels = [], series = head.map(() => []);
-    for (let r = b.r1 + 1; r <= b.r2; r++) { labels.push(String(formatValue(val(addr(r, b.c1))))); for (let c = b.c1 + 1; c <= b.c2; c++) { const v = val(addr(r, c)); series[c - b.c1 - 1].push(typeof v === 'number' ? v : 0); } }
-    const ov = document.createElement('div');
-    ov.className = 'present'; ov.style.cursor = 'default'; ov.style.background = 'rgba(5,6,10,.7)';
-    ov.innerHTML = `<div style="background:rgba(18,20,27,.97);border:1px solid rgba(255,255,255,.14);padding:16px;border-radius:18px;width:min(900px,94vw)">
-      <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap"><b style="flex:1">Grafik</b>
-      <select class="btn"><option value="bar">Sütun</option><option value="line">Çizgi</option><option value="pie">Pasta</option><option value="doughnut">Halka</option><option value="radar">Radar</option><option value="polarArea">Kutupsal</option></select>
-      <label class="btn"><input type="checkbox" data-stack> Yığılmış</label>
-      <button class="btn" data-png>PNG indir</button><button class="btn" data-close>Kapat</button></div><canvas height="420"></canvas></div>`;
-    document.body.appendChild(ov);
-    const palette = ['#5b8cff', '#34d399', '#fb7c4a', '#a78bfa', '#fbbf24', '#38bdf8', '#f472b6'];
-    let ch, type = 'bar';
-    const draw = () => {
-      ch?.destroy();
-      const stacked = ov.querySelector('[data-stack]').checked;
-      const round = /pie|doughnut|polarArea/.test(type);
-      window.Chart.defaults.color = '#c9ccd6'; window.Chart.defaults.borderColor = 'rgba(255,255,255,.08)';
-      ch = new window.Chart(ov.querySelector('canvas'), { type, data: { labels, datasets: series.map((d, i) => ({ label: head[i], data: d, backgroundColor: round ? palette : palette[i % 7] + (type === 'line' ? '33' : ''), borderColor: palette[i % 7], fill: type === 'line' && stacked, tension: .3, borderRadius: type === 'bar' ? 6 : 0 })) }, options: { responsive: true, scales: round || type === 'radar' ? {} : { x: { stacked }, y: { stacked } } } });
-    };
-    draw();
-    ov.querySelector('select').onchange = e => { type = e.target.value; draw(); };
-    ov.querySelector('[data-stack]').onchange = draw;
-    ov.querySelector('[data-png]').onclick = () => { const a = document.createElement('a'); a.href = ch.toBase64Image(); a.download = ctx.title() + '-grafik.png'; a.click(); };
-    ov.querySelector('[data-close]').onclick = () => ov.remove();
+    let lastC = b.c2; for (const k of Object.keys(S.cells)) { const p = parseRef(k); if (p.r >= b.r1 && p.r <= b.r2 + 15) lastC = Math.max(lastC, p.c); }
+    let x = HEAD_W; for (let c = 0; c <= lastC; c++) x += colW(c);
+    let y = ROW_H; for (let r = 0; r < b.r1; r++) y += rowH(r);
+    commit(() => S.charts.push({ id: Math.random().toString(36).slice(2, 9), range: rangeStr(), type: 'bar', title: '', stacked: false, x: x + 20, y, w: 460, h: 280 }));
+    toast('Grafik eklendi · başlığından sürükle, köşesinden boyutlandır');
   }
+  let chDrag = null;
+  layer.addEventListener('pointerdown', e => {
+    const node = e.target.closest('.xchart'); if (!node) return;
+    const ch = S.charts.find(c => c.id === node.dataset.ch);
+    if (e.target.closest('[data-cm]')) { e.stopPropagation(); chartMenu(ch, e.target.closest('[data-cm]')); return; }
+    const isResize = e.target.classList.contains('xh');
+    if (!isResize && !e.target.closest('.xbar')) return;
+    e.preventDefault(); snapshot();
+    chDrag = { ch, node, resize: isResize, sx: e.clientX, sy: e.clientY, ox: ch.x, oy: ch.y, ow: ch.w, oh: ch.h };
+    node.setPointerCapture(e.pointerId);
+  });
+  layer.addEventListener('pointermove', e => {
+    if (!chDrag) return;
+    const d = chDrag, dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (d.resize) { d.ch.w = Math.max(220, d.ow + dx); d.ch.h = Math.max(160, d.oh + dy); } else { d.ch.x = Math.max(HEAD_W, d.ox + dx); d.ch.y = Math.max(ROW_H, d.oy + dy); }
+    Object.assign(d.node.style, { left: d.ch.x + 'px', top: d.ch.y + 'px', width: d.ch.w + 'px', height: d.ch.h + 'px' });
+  });
+  layer.addEventListener('pointerup', () => { if (chDrag) { chDrag = null; charts.forEach(c => c.resize()); ctx.changed(); } });
+  function chartMenu(ch, anchorEl) {
+    popup(anchorEl, [
+      ...CHART_TYPES.map(([t, l]) => ({ label: (ch.type === t ? '● ' : '○ ') + l, run: () => commit(() => { ch.type = t; }) })),
+      '-',
+      { label: (ch.stacked ? '☑' : '☐') + ' Yığılmış', run: () => commit(() => { ch.stacked = !ch.stacked; }) },
+      { label: '✎ Başlık ve veri aralığı', run: async () => { const v = await modal('Grafik', [{ name: 't', label: 'Başlık', value: ch.title }, { name: 'r', label: 'Veri aralığı', value: ch.range }], { ok: 'Kaydet' }); if (v) { const r = v.r.toUpperCase().replace(/\s/g, ''); if (!/^[A-Z]{1,3}\d+:[A-Z]{1,3}\d+$/.test(r)) { toast('Aralık geçersiz'); return; } commit(() => { ch.title = v.t; ch.range = r; }); } } },
+      { label: '⬇ PNG olarak indir', run: () => { const a = document.createElement('a'); a.href = charts.get(ch.id).toBase64Image('image/png', 1); a.download = (ch.title || ctx.title() + '-grafik') + '.png'; a.click(); } },
+      { label: '🗑 Grafiği sil', run: () => commit(() => { S.charts = S.charts.filter(c => c !== ch); }) },
+    ]);
+  }
+
+  // ----- Veri doğrulama -----
+  function validationAt(r, c) { return (S.valid || []).find(v => inBox(rangeOf(v.range), r, c)); }
+  function validate(a, v) {
+    if (v === '' || v[0] === '=') return null;
+    const p = parseRef(a); const rule = validationAt(p.r, p.c); if (!rule) return null;
+    if (rule.type === 'list' && !rule.items.some(i => i.toLocaleLowerCase('tr') === v.toLocaleLowerCase('tr'))) return `Geçersiz değer. İzin verilenler: ${rule.items.join(', ')}`;
+    if (rule.type === 'number') { const n = parseFloat(v.replace(/\./g, '').replace(',', '.')); if (isNaN(n)) return 'Bu hücreye yalnızca sayı girilebilir'; if (rule.min !== '' && n < +rule.min) return `En küçük değer ${rule.min}`; if (rule.max !== '' && n > +rule.max) return `En büyük değer ${rule.max}`; }
+    if (rule.type === 'text' && rule.max !== '' && v.length > +rule.max) return `En fazla ${rule.max} karakter girilebilir`;
+    return null;
+  }
+  async function addValidation() {
+    const v = await modal('Veri doğrulama', [
+      { name: 'range', label: 'Aralık', value: rangeStr() },
+      { name: 'type', label: 'İzin ver', type: 'select', options: [['list', 'Liste (açılır menü)'], ['number', 'Sayı aralığı'], ['text', 'Metin uzunluğu'], ['none', 'Kuralı kaldır']] },
+      { name: 'items', label: 'Liste öğeleri (virgülle ayır) — Liste için', placeholder: 'Beklemede, Onaylandı, Reddedildi' },
+      { name: 'min', label: 'En küçük (sayı için)', type: 'number' }, { name: 'max', label: 'En büyük / en fazla karakter', type: 'number' },
+    ], { ok: 'Uygula' });
+    if (!v) return;
+    const range = v.range.toUpperCase().replace(/\s/g, ''); if (!/^[A-Z]{1,3}\d+(:[A-Z]{1,3}\d+)?$/.test(range)) { toast('Aralık geçersiz'); return; }
+    const b = rangeOf(range);
+    commit(() => {
+      S.valid = S.valid.filter(x => { const o = rangeOf(x.range); return o.r2 < b.r1 || o.r1 > b.r2 || o.c2 < b.c1 || o.c1 > b.c2; });
+      if (v.type === 'list') { const items = v.items.split(/[,;]/).map(x => x.trim()).filter(Boolean); if (!items.length) { toast('Liste öğelerini yazın'); return; } S.valid.push({ range, type: 'list', items }); }
+      else if (v.type !== 'none') S.valid.push({ range, type: v.type, min: v.min, max: v.max });
+    });
+    toast(v.type === 'none' ? 'Doğrulama kaldırıldı' : 'Doğrulama eklendi');
+  }
+  function listPick(btn) {
+    const rule = validationAt(active.r, active.c); if (!rule) return;
+    const a = addr(active.r, active.c);
+    popup(btn, [...rule.items.map(i => ({ label: esc(i), run: () => { commit(() => setCell(a, i)); focusGrid(); } })), '-', { label: 'Temizle', run: () => commit(() => setCell(a, '')) }]);
+  }
+
+  // ----- Hücre notları ve sağ tık menüsü -----
+  async function editNote() {
+    const a = addr(active.r, active.c);
+    const v = await modal(`Not · ${a}`, [{ name: 't', label: 'Not', type: 'textarea', rows: 4, value: S.notes[a] || '' }], { ok: 'Kaydet' });
+    if (v === null) return;
+    commit(() => { if (v.t.trim()) S.notes[a] = v.t.trim(); else delete S.notes[a]; });
+  }
+  table.addEventListener('contextmenu', e => {
+    const cell = e.target.closest('td'); if (!cell) return;
+    e.preventDefault();
+    const r = +cell.dataset.r, c = +cell.dataset.c, b = rangeBox();
+    if (!inBox(b, r, c)) select_(r, c);
+    const a = addr(active.r, active.c);
+    popup(cell, [
+      { label: '✂ Kes', run: () => { focusGrid(); document.execCommand('cut'); } },
+      { label: '⧉ Kopyala', run: () => { focusGrid(); document.execCommand('copy'); } },
+      '-',
+      { label: S.notes[a] ? '📝 Notu düzenle' : '📝 Not ekle', run: editNote },
+      ...(S.notes[a] ? [{ label: '🗑 Notu sil', run: () => commit(() => { delete S.notes[a]; }) }] : []),
+      { label: '✓ Veri doğrulama', run: addValidation },
+      '-',
+      { label: '＋ Üste satır ekle', run: insertRow }, { label: '＋ Sola sütun ekle', run: insertCol },
+      { label: '− Satırı sil', run: deleteRow }, { label: '− Sütunu sil', run: deleteCol },
+      '-',
+      { label: '⌫ İçeriği temizle', run: () => commit(() => eachInRange((rr, cc, aa) => setCell(aa, ''))) },
+      { label: '⌫ Biçimi temizle', run: () => commit(() => eachInRange((rr, cc, aa) => delete S.styles[aa])) },
+    ]);
+  });
 
   // ----- Sayfa sekmeleri -----
   function renderTabs() { tabsEl.innerHTML = data.sheets.map((s, i) => `<button class="stab ${s === S ? 'on' : ''}" data-i="${i}">${esc(s.name)}</button>`).join(''); }
@@ -635,7 +761,7 @@ export function Sheet(ctx) {
   body.querySelector('.addsheet').onclick = () => { commit(() => { data.sheets.push(newSheet(uniqueName('Sayfa' + (data.sheets.length + 1)))); }); switchSheet(data.sheets.length - 1); };
 
   // ===== Şerit menü =====
-  const RB = ribbon(tb, ['Giriş', 'Ekle', 'Formüller', 'Veri', 'Görünüm']);
+  const RB = ribbon(tb, ['Giriş', 'Ekle', 'Formüller', 'Veri', 'Gözden Geçir', 'Görünüm']);
   let g = group(RB['Giriş'], 'Pano');
   button(g, '↶', 'Geri al (Ctrl+Z)', () => restore(undo, redo));
   button(g, '↷', 'Yinele (Ctrl+Y)', () => restore(redo, undo));
@@ -674,7 +800,7 @@ export function Sheet(ctx) {
   button(g, '−Sütun', 'Seçili sütunları sil', deleteCol);
 
   g = group(RB['Ekle'], 'Grafikler');
-  button(g, '📊 Grafik', 'Seçili veriden grafik oluştur', chart, 'wide-btn');
+  button(g, '📊 Grafik', 'Seçili veriden tabloya grafik yerleştir', insertChart, 'wide-btn');
   g = group(RB['Ekle'], 'Tablolar');
   button(g, '⊟ Özet tablo', 'Seçili veriden özet tablo (pivot) oluştur', pivot, 'wide-btn');
   button(g, '＋ Sayfa', 'Yeni sayfa ekle', () => body.querySelector('.addsheet').click(), 'wide-btn');
@@ -693,9 +819,14 @@ export function Sheet(ctx) {
   button(g, 'Z→A', 'Azalan sırala', () => sortRange(true));
   button(g, '▾ Filtre', 'Filtre ekle / kaldır', toggleFilter, 'wide-btn');
   g = group(RB['Veri'], 'Veri araçları');
+  button(g, '✓ Veri doğrulama', 'Açılır liste ya da sayı sınırı', addValidation, 'wide-btn');
   button(g, '🔍 Bul/Değiştir', 'Bul ve değiştir (Ctrl+F)', findReplace, 'wide-btn');
   button(g, '✂ Yinelenenleri kaldır', 'Seçili aralıkta yinelenen satırları kaldır', removeDuplicates, 'wide-btn');
 
+  g = group(RB['Gözden Geçir'], 'Notlar');
+  button(g, '📝 Not ekle/düzenle', 'Seçili hücreye not', editNote, 'wide-btn');
+  button(g, '🗑 Notu sil', 'Seçili hücrenin notunu sil', () => { const a = addr(active.r, active.c); if (S.notes[a]) commit(() => { delete S.notes[a]; }); }, 'wide-btn');
+  button(g, '👁 Tüm notları göster', 'Notları hücrelerin yanında göster', () => body.classList.toggle('show-notes'), 'wide-btn');
   g = group(RB['Görünüm'], 'Bölmeleri dondur');
   button(g, '❄ Bölmeleri dondur', 'Seçili hücrenin üstü ve solu sabit kalır', () => toggleFreeze('here'), 'wide-btn');
   button(g, '❄ Üst satır', 'Üst satırı dondur', () => toggleFreeze('row'), 'wide-btn');
@@ -734,6 +865,6 @@ export function Sheet(ctx) {
 
   return {
     serialize: () => JSON.parse(JSON.stringify(data)),
-    destroy() { document.removeEventListener('mouseup', onUp); document.removeEventListener('mousemove', onMove); body.removeAttribute('style'); },
+    destroy() { charts.forEach(c => c.destroy()); document.removeEventListener('mouseup', onUp); document.removeEventListener('mousemove', onMove); body.removeAttribute('style'); body.classList.remove('show-notes'); },
   };
 }

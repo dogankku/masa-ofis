@@ -242,6 +242,21 @@ mark.hit{background:#ffe066}
 .grid th.frz{z-index:3;background:#1c2029}
 .grid td.frz-r:not(.frz-c){box-shadow:inset 0 -1px 0 #3a4152}
 .grid td.frz-c{box-shadow:inset -1px 0 0 #3a4152}
+.grid tbody th .rszr{position:absolute;left:0;right:0;bottom:-3px;height:6px;cursor:row-resize;z-index:4}
+.grid tbody th{position:sticky}
+.grid tbody th .rszr:hover{background:var(--c-sheet)}
+.grid td.has-note::after{content:"";position:absolute;right:0;top:0;border:5px solid transparent;border-top-color:#f87171;border-right-color:#f87171}
+.show-notes .grid td.has-note{overflow:visible}
+.show-notes .grid td.has-note::before{content:attr(title);position:absolute;left:100%;top:0;z-index:5;min-width:140px;max-width:220px;white-space:normal;padding:6px 8px;border-radius:6px;background:#fef3c7;color:#422006;font-size:12px;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.grid .vbtn{position:absolute;right:1px;top:2px;width:20px;height:20px;padding:0;border:1px solid #3a4152;border-radius:4px;background:#232937;color:#c9ccd6;font-size:11px;cursor:pointer;z-index:2}
+.chart-layer{position:absolute;left:0;top:0;height:0;pointer-events:none}
+.xchart{position:absolute;pointer-events:auto;display:flex;flex-direction:column;border-radius:14px;background:rgba(22,25,33,.97);border:1px solid var(--line-2);box-shadow:0 18px 50px rgba(0,0,0,.5);overflow:hidden}
+.xbar{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;cursor:move;font-size:12.5px;color:var(--muted);border-bottom:1px solid var(--line)}
+.xbar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xbar button{border:0;background:transparent;color:var(--ink);cursor:pointer;padding:2px 8px;border-radius:6px}
+.xbar button:hover{background:var(--glass-2)}
+.xbody{position:relative;flex:1;min-height:0;padding:6px}
+.xh{position:absolute;right:2px;bottom:2px;width:12px;height:12px;cursor:nwse-resize;border-right:2px solid var(--c-sheet);border-bottom:2px solid var(--c-sheet);border-radius:0 0 4px 0}
 .grid .fbtn{position:absolute;right:2px;top:3px;width:18px;height:18px;padding:0;border:1px solid #3a4152;border-radius:4px;background:#1f2430;color:#c9ccd6;font-size:10px;line-height:1;cursor:pointer}
 .grid .fbtn.on{background:var(--c-sheet);color:#0a0b0f;border-color:var(--c-sheet)}
 .fvals{max-height:240px;overflow:auto;padding:4px 8px;display:flex;flex-direction:column;gap:2px;font-size:13px}
