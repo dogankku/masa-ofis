@@ -6,7 +6,7 @@ import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
 import { initAccountUI } from './account.js';
 import { handleCallback, isConnected, onMs } from './ms.js';
 import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initials } from './mail.js';
-import { showCalendar, todayEvents, hm } from './calendar.js';
+import { showCalendar, todayEvents, hm, startReminders } from './calendar.js';
 import { showPeople } from './people.js';
 import { showNotes, flushNotes } from './notes.js';
 import { showPdf } from './pdf.js';
@@ -313,5 +313,6 @@ handleCallback().then(ret => { if (ret) { toast('Microsoft hesabı bağlandı');
   .catch(e => toast('Microsoft girişi başarısız: ' + e.message))
   .finally(() => route());
 initCloud();
+startReminders();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
