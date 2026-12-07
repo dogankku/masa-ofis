@@ -570,7 +570,7 @@ export function Sheet(ctx) {
   async function chart() {
     const b = rangeBox();
     if (b.r1 === b.r2 && b.c1 === b.c2) { toast('Önce grafik verisini seçin (ilk sütun etiket, ilk satır başlık)'); return; }
-    try { await loadScript('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js'); } catch { toast('Grafik kütüphanesi yüklenemedi (internet gerekli)'); return; }
+    try { await loadScript(LIBS.chart); } catch { toast('Grafik kütüphanesi yüklenemedi'); return; }
     const head = []; for (let c = b.c1 + 1; c <= b.c2; c++) head.push(String(val(addr(b.r1, c))));
     const labels = [], series = head.map(() => []);
     for (let r = b.r1 + 1; r <= b.r2; r++) { labels.push(String(formatValue(val(addr(r, b.c1))))); for (let c = b.c1 + 1; c <= b.c2; c++) { const v = val(addr(r, c)); series[c - b.c1 - 1].push(typeof v === 'number' ? v : 0); } }
@@ -710,7 +710,7 @@ export function Sheet(ctx) {
     download(`${ctx.title()} - ${S.name}.csv`, new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
   });
   action(actions, 'Excel (.xlsx)', async () => {
-    try { await loadScript(LIBS.xlsx); } catch { toast('Excel kütüphanesi yüklenemedi (internet gerekli)'); return; }
+    try { await loadScript(LIBS.xlsx); } catch { toast('Excel kütüphanesi yüklenemedi'); return; }
     const X = window.XLSX, wb = X.utils.book_new();
     for (const sh of data.sheets) {
       const ws = {}; const { mr, mc } = usedBox(sh);

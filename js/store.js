@@ -48,10 +48,16 @@ export function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+const V = p => new URL('../vendor/' + p, import.meta.url).href;
 export const LIBS = {
-  xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
-  mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
-  pptx: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
+  xlsx: V('xlsx.full.min.js'),
+  mammoth: V('mammoth.browser.min.js'),
+  pptx: V('pptxgen.bundle.js'),
+  docx: V('docx.iife.js'),
+  jszip: V('jszip.min.js'),
+  chart: V('chart.umd.js'),
+  tesseract: V('tesseract/tesseract.min.js'),
+  vendor: V(''),
 };
 
 export function download(name, blob) {

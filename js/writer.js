@@ -1,6 +1,7 @@
 // Kelime işlemci modülü (Word muadili)
 import { button, sep, select, color, fileButton, action, ribbon, group, modal, popup } from './ui.js';
 import { download, readAsDataURL, toast, esc, uid } from './store.js';
+import { exportDocx } from './docx-export.js';
 
 const SIZES = { A4: [794, 1123], Letter: [816, 1056], A5: [559, 794], Legal: [816, 1344] };
 const MARGINS = { normal: [96, 96], dar: [48, 48], orta: [96, 72], genis: [96, 192] }; // [üst/alt, sol/sağ] px
@@ -138,7 +139,12 @@ export function Writer(ctx) {
     const pm = currentPageCss();
     return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(ctx.title())}</title><style>@page{size:${pm.w}mm ${pm.h}mm;margin:${pm.mt}mm ${pm.ml}mm}body{font-family:Calibri,sans-serif;font-size:11pt}ins.trk{color:#15803d}del.trk{color:#b91c1c}</style></head><body>${data.header ? `<p style="color:#666;font-size:9pt">${esc(data.header)}</p>` : ''}${page.innerHTML}${data.footer ? `<p style="color:#666;font-size:9pt">${esc(data.footer)}</p>` : ''}</body></html>`;
   };
-  action(actions, 'Word (.doc)', () => download(ctx.title() + '.doc', new Blob(['\ufeff' + fullHtml()], { type: 'application/msword' })));
+  action(actions, 'Word (.docx)', async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Hazırlanıyor…';
+    try { download(ctx.title() + '.docx', await exportDocx({ ...data, header: hdr.textContent, footer: ftr.textContent }, page.innerHTML, ctx.title())); }
+    catch (err) { console.error(err); toast('Word dosyası oluşturulamadı: ' + err.message); }
+    finally { b.disabled = false; b.textContent = 'Word (.docx)'; }
+  });
   action(actions, 'HTML', () => download(ctx.title() + '.html', new Blob([fullHtml()], { type: 'text/html' })));
   action(actions, 'PDF / Yazdır', () => { stripCommentMarksForPrint(true); window.print(); stripCommentMarksForPrint(false); }, true);
 

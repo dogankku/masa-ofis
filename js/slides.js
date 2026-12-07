@@ -393,7 +393,7 @@ export function Slides(ctx) {
 
   async function exportPptx() {
     stopEditing();
-    try { await loadScript(LIBS.pptx); } catch { toast('PowerPoint kütüphanesi yüklenemedi (internet gerekli)'); return; }
+    try { await loadScript(LIBS.pptx); } catch { toast('PowerPoint kütüphanesi yüklenemedi'); return; }
     const pptx = new window.PptxGenJS();
     pptx.layout = 'LAYOUT_16x9';
     const inch = v => v / 96;

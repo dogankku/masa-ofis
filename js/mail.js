@@ -282,8 +282,8 @@ async function pickMasaFile(cb) {
   const n = parseInt(prompt('Eklenecek dosyanın numarası:\n\n' + list, '1'));
   const f = files[n - 1]; if (!f) return;
   if (f.type === 'doc') {
-    const html = `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"></head><body>${f.content?.html || ''}</body></html>`;
-    cb(new File(['﻿' + html], f.title + '.doc', { type: 'application/msword' }));
+    const { exportDocx } = await import('./docx-export.js');
+    cb(new File([await exportDocx(f.content || {}, f.content?.html || '', f.title)], f.title + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
   } else {
     const { createEvaluator, formatValue, addr, parseRef } = await import('./formula.js');
     const { normalizeSheet } = await import('./sheet.js');

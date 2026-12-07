@@ -173,7 +173,7 @@ async function openFile(id, discard = false) {
 async function sendFileByMail(id) {
   const f = await store.get(id);
   let att;
-  if (f.type === 'doc') att = new File(['﻿' + `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"></head><body>${f.content?.html || ''}</body></html>`], f.title + '.doc', { type: 'application/msword' });
+  if (f.type === 'doc') { const { exportDocx } = await import('./docx-export.js'); att = new File([await exportDocx(f.content || {}, f.content?.html || '', f.title)], f.title + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }); }
   else {
     const { createEvaluator, formatValue, addr, parseRef } = await import('./formula.js');
     const sh = normalizeSheet(f.content); const first = sh.sheets[0];
