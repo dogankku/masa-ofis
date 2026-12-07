@@ -1,6 +1,6 @@
 // Çevrimdışı önbellek: uygulama dosyaları önceden, CDN kütüphaneleri ilk kullanımda saklanır
-const CACHE = 'masa-ofis-v1';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/ui.js', 'js/formula.js', 'js/writer.js', 'js/sheet.js', 'js/slides.js', 'manifest.json', 'icons/icon.svg'];
+const CACHE = 'masa-ofis-v3';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/ui.js', 'js/formula.js', 'js/writer.js', 'js/sheet.js', 'js/slides.js', 'js/cloud.js', 'js/account.js', 'manifest.json', 'icons/icon.svg', 'tanitim/'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -13,7 +13,7 @@ self.addEventListener('fetch', e => {
   if (url.origin === location.origin) {
     // Uygulama dosyaları: önce ağ (güncel kalsın), yoksa önbellek
     e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
-  } else if (url.hostname === 'cdn.jsdelivr.net') {
+  } else if (['cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) {
     // Sürümlü kütüphaneler: önce önbellek
     e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })));
   }

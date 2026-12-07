@@ -16,3 +16,8 @@ GitHub Pages'e doğrudan konabilir.
 1. Web çekirdeği (bu sürüm)
 2. Bulut hesap + senkron (Supabase), yapay zekâ asistanı
 3. Masaüstü (Tauri) ve Android (Capacitor) paketleri
+
+## v0.2
+- **Bulut hesabı (Supabase):** e-posta + şifre ya da şifresiz giriş bağlantısı; dosyalar cihazda kalır, giriş yapınca arka planda eşitlenir (en son düzenleme kazanır). Her kullanıcı yalnızca kendi dosyalarını görür (RLS).
+- **Yeni arayüz:** Scrolltide house style — kâğıt/mürekkep zemin, tek vurgu rengi, Inter + Instrument Serif + JetBrains Mono.
+- **Tanıtım sayfası:** `/tanitim/` — kaydırdıkça masaya belge, tablo ve sunum pencereleri iner.

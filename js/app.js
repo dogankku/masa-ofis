@@ -2,6 +2,8 @@ import { store, uid, toast, loadScript, LIBS, esc } from './store.js';
 import { Writer } from './writer.js';
 import { Sheet, sheetFromWorkbook } from './sheet.js';
 import { Slides } from './slides.js';
+import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
+import { initAccountUI } from './account.js';
 
 const MODULES = { doc: Writer, sheet: Sheet, slides: Slides };
 const TYPE_INFO = {
@@ -21,8 +23,11 @@ async function renderList() {
     .filter(f => !q || f.title.toLocaleLowerCase('tr').includes(q))
     .sort((a, b) => b.updated - a.updated);
   const list = $('fileList');
+  updateReadout();
   if (!files.length) {
-    list.innerHTML = `<div class="empty">${q ? 'Eşleşen dosya yok.' : 'Henüz dosya yok. Yukarıdan yeni bir dosya oluşturun.'}</div>`;
+    list.innerHTML = q
+      ? `<div class="empty"><b>Bulunamadı</b>“${esc(q)}” ile eşleşen dosya yok.</div>`
+      : `<div class="empty"><b>Masa boş</b>Yukarıdan bir belge, tablo ya da sunum başlatın.</div>`;
     return;
   }
   list.innerHTML = files.map(f => `
@@ -38,7 +43,7 @@ $('fileList').addEventListener('click', async e => {
   const del = e.target.closest('[data-del]');
   if (del) {
     e.stopPropagation();
-    if (confirm('Bu dosya kalıcı olarak silinsin mi?')) { await store.remove(del.dataset.del); renderList(); }
+    if (confirm('Bu dosya kalıcı olarak silinsin mi?')) { const f = await store.get(del.dataset.del); await store.remove(del.dataset.del); markDeleted(f); renderList(); }
     return;
   }
   const row = e.target.closest('.file-row');
@@ -81,11 +86,11 @@ $('importFile').onchange = async e => {
 };
 
 // ---------- Düzenleyici ----------
-async function openFile(id) {
+async function openFile(id, discard = false) {
   const file = await store.get(id);
-  if (!file) return;
+  if (!file) { if (current?.file.id === id) { closeEditor(true); showHome(); } return; }
   if (location.hash !== '#' + id) history.pushState(null, '', '#' + id);
-  closeEditor();
+  closeEditor(discard);
   $('home').hidden = true; $('editor').hidden = false;
   const info = TYPE_INFO[file.type];
   $('edIcon').className = 'ic small ' + file.type; $('edIcon').textContent = info.letter;
@@ -116,14 +121,29 @@ async function saveNow() {
   file.content = instance.serialize();
   file.title = $('titleInput').value.trim() || TYPE_INFO[file.type].untitled;
   file.updated = Date.now();
+  const fresh = await store.get(file.id);
+  if (fresh) { file.synced = fresh.synced; file.owner = fresh.owner; }
   await store.put(file);
   setSaved(true);
+  scheduleSync();
 }
-function setSaved(ok) { $('saveState').textContent = ok ? 'Kaydedildi ✓' : 'Kaydediliyor…'; }
+function setSaved(ok) {
+  const el = $('saveState');
+  el.textContent = ok ? 'Kaydedildi' + (el.dataset.cloud ? ' · ' + el.dataset.cloud.replace(/^\S+ /, '') : '') : 'Kaydediliyor…';
+  el.classList.toggle('dirty', !ok);
+}
 
-function closeEditor() {
+async function updateReadout() {
+  const all = await store.all();
+  const n = t => all.filter(f => f.type === t).length;
+  const time = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  $('heroReadout').textContent = `${n('doc')} belge · ${n('sheet')} tablo · ${n('slides')} sunum · ${time}`;
+}
+setInterval(() => !$('home').hidden && updateReadout(), 60_000);
+
+function closeEditor(discard = false) {
   if (!current) return;
-  saveNow();
+  if (discard) clearTimeout(saveTimer); else saveNow();
   current.instance.destroy?.();
   current = null;
 }
@@ -147,7 +167,15 @@ function route() {
   id ? openFile(id) : showHome();
 }
 window.addEventListener('popstate', route);
+initAccountUI();
+onCloud(ev => {
+  if (ev.type !== 'remote-change') return;
+  if (!$('home').hidden) renderList();
+  // Açık dosya başka cihazda değiştiyse ve burada kaydedilmemiş değişiklik yoksa yenile
+  else if (current && (ev.ids.includes(current.file.id) || !ev.ids.length) && $('saveState').textContent.startsWith('Kaydedildi')) openFile(current.file.id, true);
+});
 route();
+initCloud();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -4,9 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Masa Ofis</title>
-<meta name="theme-color" content="#1f3a5f">
+<meta name="theme-color" content="#efe9df" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -17,13 +19,20 @@
       <div class="brand"><img src="icons/icon.svg" alt=""><span>Masa Ofis</span></div>
       <input id="search" type="search" placeholder="Dosyalarda ara…">
       <label class="btn ghost">İçe aktar<input id="importFile" type="file" accept=".docx,.xlsx,.xls,.csv,.html,.txt" hidden></label>
+      <a class="btn ghost" href="tanitim/">Tanıtım</a>
+      <span id="syncState" class="sync-state" title="Eşitleme durumu"></span>
+      <button id="accountBtn" class="btn">Giriş yap</button>
     </header>
     <main class="home-main">
+      <div class="hero">
+        <h1>Bugün ne <span class="serif">yazıyoruz</span>?</h1>
+        <span id="heroReadout" class="mono" aria-live="polite"></span>
+      </div>
       <h2>Yeni oluştur</h2>
       <div class="new-row">
-        <button class="new-card" data-new="doc"><span class="ic doc">B</span><b>Boş belge</b><small>Kelime işlemci</small></button>
-        <button class="new-card" data-new="sheet"><span class="ic sheet">T</span><b>Boş tablo</b><small>Hesap tablosu, formüller</small></button>
-        <button class="new-card" data-new="slides"><span class="ic slides">S</span><b>Boş sunum</b><small>Slaytlar, sunum modu</small></button>
+        <button class="new-card" data-new="doc"><span class="ic doc">B</span><span class="plus" aria-hidden="true">+</span><b>Boş belge</b><small>Kelime işlemci</small></button>
+        <button class="new-card" data-new="sheet"><span class="ic sheet">T</span><span class="plus" aria-hidden="true">+</span><b>Boş tablo</b><small>Hesap tablosu, formüller</small></button>
+        <button class="new-card" data-new="slides"><span class="ic slides">S</span><span class="plus" aria-hidden="true">+</span><b>Boş sunum</b><small>Slaytlar, sunum modu</small></button>
       </div>
       <div class="list-head">
         <h2>Son dosyalar</h2>
@@ -53,6 +62,38 @@
     <footer id="statusBar" class="status-bar"></footer>
   </section>
 </div>
+<dialog id="authDialog" class="auth">
+  <form method="dialog" id="authForm" novalidate>
+    <button type="button" class="x" data-close aria-label="Kapat">✕</button>
+    <h3 id="authTitle">Masa Ofis hesabı</h3>
+    <p class="sub">Giriş yapınca dosyaların buluta yedeklenir ve tüm cihazlarında açılır.</p>
+    <div class="tabs" role="tablist">
+      <button type="button" data-mode="signin" class="on">Giriş</button>
+      <button type="button" data-mode="signup">Kayıt ol</button>
+      <button type="button" data-mode="magic">Şifresiz bağlantı</button>
+    </div>
+    <label>E-posta<input id="authEmail" type="email" autocomplete="email" required></label>
+    <label id="pwRow">Şifre<input id="authPassword" type="password" autocomplete="current-password" minlength="6"></label>
+    <p id="authMsg" class="msg" role="status"></p>
+    <button id="authSubmit" class="btn primary wide" type="submit">Giriş yap</button>
+    <button id="forgotBtn" type="button" class="link">Şifremi unuttum</button>
+  </form>
+  <div id="accountPanel" hidden>
+    <button type="button" class="x" data-close aria-label="Kapat">✕</button>
+    <h3>Hesabım</h3>
+    <p class="sub" id="accountEmail"></p>
+    <p class="sub" id="accountSync"></p>
+    <button id="syncNow" class="btn wide" type="button">Şimdi eşitle</button>
+    <label class="check"><input id="wipeLocal" type="checkbox"> Çıkışta bu cihazdaki hesap dosyalarını da sil</label>
+    <button id="signOutBtn" class="btn wide" type="button">Çıkış yap</button>
+  </div>
+  <form id="newPwForm" hidden>
+    <h3>Yeni şifre belirle</h3>
+    <label>Yeni şifre<input id="newPw" type="password" autocomplete="new-password" minlength="6" required></label>
+    <p id="newPwMsg" class="msg"></p>
+    <button class="btn primary wide" type="submit">Şifreyi kaydet</button>
+  </form>
+</dialog>
 <div id="toast" class="toast"></div>
 <script type="module" src="js/app.js"></script>
 </body>
