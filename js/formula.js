@@ -102,6 +102,47 @@ const FN = {
     throw new FormulaError('#YOK');
   },
 };
+const sorted = a => nums(a).sort((x, y) => x - y);
+const toDate = v => {
+  if (v instanceof Date) return v;
+  const m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})/.exec(String(v));
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+  const d = new Date(v); if (isNaN(d)) throw new FormulaError('#DEĞER!'); return d;
+};
+const pairsMatch = (args, i) => { for (let k = 0; k < args.length; k += 2) if (!matches(args[k].flat()[i], args[k + 1])) return false; return true; };
+Object.assign(FN, {
+  MEDIAN: (...a) => { const n = sorted(a); if (!n.length) throw new FormulaError('#SAYI!'); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; },
+  VAR: (...a) => { const n = nums(a); if (n.length < 2) throw new FormulaError('#SAYI/0!'); const avg = n.reduce((s, x) => s + x, 0) / n.length; return n.reduce((s, x) => s + (x - avg) ** 2, 0) / (n.length - 1); },
+  STDEV: (...a) => Math.sqrt(FN.VAR(...a)),
+  MODE: (...a) => { const c = new Map(); let best, bc = 1; for (const x of nums(a)) { const k = (c.get(x) || 0) + 1; c.set(x, k); if (k > bc) { bc = k; best = x; } } if (best === undefined) throw new FormulaError('#YOK'); return best; },
+  LARGE: (r, k) => { const n = sorted([r]).reverse(); const v = n[num(k) - 1]; if (v === undefined) throw new FormulaError('#SAYI!'); return v; },
+  SMALL: (r, k) => { const n = sorted([r]); const v = n[num(k) - 1]; if (v === undefined) throw new FormulaError('#SAYI!'); return v; },
+  RANK: (x, r, order = 0) => { const n = nums([r]); const v = num(x); return 1 + n.filter(y => (num(order) ? y < v : y > v)).length; },
+  SUMPRODUCT: (...arrs) => { const fl = arrs.map(a => [a].flat(Infinity)); let s = 0; for (let i = 0; i < fl[0].length; i++) s += fl.reduce((p, a) => p * (typeof a[i] === 'number' ? a[i] : 0), 1); return s; },
+  INDEX: (t, r, c = 1) => { const rows = t.rows || [[t].flat()]; const row = rows[num(r) - 1]; const v = row?.[num(c) - 1]; if (v === undefined) throw new FormulaError('#BAŞV!'); return v; },
+  MATCH: (key, r, type = 0) => { const a = [r].flat(); const k = typeof key === 'string' ? key.toLocaleLowerCase('tr') : key; const i = a.findIndex(v => (typeof v === 'string' ? v.toLocaleLowerCase('tr') : v) === k); if (i < 0) throw new FormulaError('#YOK'); return i + 1; },
+  HLOOKUP: (key, t, row) => { const rows = t.rows || [[t].flat()]; const k = typeof key === 'string' ? key.toLocaleLowerCase('tr') : key; const i = rows[0].findIndex(v => (typeof v === 'string' ? v.toLocaleLowerCase('tr') : v) === k); if (i < 0) throw new FormulaError('#YOK'); const v = rows[num(row) - 1]?.[i]; if (v === undefined) throw new FormulaError('#BAŞV!'); return v; },
+  XLOOKUP: (key, look, ret, notFound) => { const a = [look].flat(), b = [ret].flat(); const k = typeof key === 'string' ? key.toLocaleLowerCase('tr') : key; const i = a.findIndex(v => (typeof v === 'string' ? v.toLocaleLowerCase('tr') : v) === k); if (i < 0) { if (notFound !== undefined) return notFound; throw new FormulaError('#YOK'); } return b[i]; },
+  DATE: (y, m, d) => new Date(num(y), num(m) - 1, num(d)).toLocaleDateString('tr-TR'),
+  YEAR: d => toDate(d).getFullYear(), MONTH: d => toDate(d).getMonth() + 1, DAY: d => toDate(d).getDate(),
+  WEEKDAY: d => ((toDate(d).getDay() + 6) % 7) + 1,
+  DAYS: (a, b) => Math.round((toDate(a) - toDate(b)) / 864e5),
+  TEXT: (v, f) => { const n = num(v); const dec = (String(f).split(/[.,]/)[1] || '').length; return n.toLocaleString('tr-TR', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: /#[.,]##/.test(f) }); },
+  SUBSTITUTE: (s, a, b) => str(s).split(str(a)).join(str(b)),
+  MID: (s, st, n) => str(s).substr(num(st) - 1, num(n)),
+  FIND: (a, s, st = 1) => { const i = str(s).indexOf(str(a), num(st) - 1); if (i < 0) throw new FormulaError('#DEĞER!'); return i + 1; },
+  PROPER: s => str(s).toLocaleLowerCase('tr').replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toLocaleUpperCase('tr')),
+  REPT: (s, n) => str(s).repeat(Math.max(0, num(n))),
+  VALUE: s => num(s),
+  CEILING: (x, sig = 1) => Math.ceil(num(x) / num(sig)) * num(sig),
+  FLOOR: (x, sig = 1) => Math.floor(num(x) / num(sig)) * num(sig),
+  SUMIFS: (sumR, ...p) => { const s = [sumR].flat(); return s.reduce((acc, v, i) => acc + (pairsMatch(p, i) && typeof v === 'number' ? v : 0), 0); },
+  COUNTIFS: (...p) => p[0].flat().filter((_, i) => pairsMatch(p, i)).length,
+  AVERAGEIFS: (avgR, ...p) => { const v = [avgR].flat().filter((x, i) => pairsMatch(p, i) && typeof x === 'number'); if (!v.length) throw new FormulaError('#SAYI/0!'); return v.reduce((a, b) => a + b, 0) / v.length; },
+  IFERROR: (a, b) => { try { const v = typeof a === 'function' ? a() : a; return v instanceof FormulaError || (typeof v === 'number' && !isFinite(v)) ? (typeof b === 'function' ? b() : b) : v; } catch { return typeof b === 'function' ? b() : b; } },
+  ISBLANK: v => v === '' || v == null, ISNUMBER: v => typeof v === 'number', ISTEXT: v => typeof v === 'string' && v !== '',
+});
+
 // Türkçe Excel adları
 const TR = {
   TOPLA: 'SUM', ORTALAMA: 'AVERAGE', 'BAĞ_DEĞ_SAY': 'COUNT', 'BAĞ_DEĞ_DOLU_SAY': 'COUNTA', BOŞLUKSAY: 'COUNTBLANK',
@@ -109,13 +150,18 @@ const TR = {
   TAMSAYI: 'INT', MUTLAK: 'ABS', KAREKÖK: 'SQRT', KUVVET: 'POWER', MOD: 'MOD', ÇARPIM: 'PRODUCT', S_SAYI_ÜRET: 'RAND',
   BİRLEŞTİR: 'CONCAT', UZUNLUK: 'LEN', BÜYÜKHARF: 'UPPER', KÜÇÜKHARF: 'LOWER', KIRP: 'TRIM', SOLDAN: 'LEFT', SAĞDAN: 'RIGHT',
   BUGÜN: 'TODAY', ŞİMDİ: 'NOW', ETOPLA: 'SUMIF', EĞERSAY: 'COUNTIF', EĞERORTALAMA: 'AVERAGEIF', DÜŞEYARA: 'VLOOKUP',
+  MAK: 'MAX', MAKS: 'MAX', MİN: 'MIN', ORTANCA: 'MEDIAN', STDSAPMA: 'STDEV', 'STDSAPMA.S': 'STDEV', 'VAR.S': 'VAR', ENÇOK_OLAN: 'MODE', BÜYÜK: 'LARGE', KÜÇÜK: 'SMALL',
+  'RANK.EŞİT': 'RANK', 'TOPLA.ÇARPIM': 'SUMPRODUCT', İNDİS: 'INDEX', KAÇINCI: 'MATCH', YATAYARA: 'HLOOKUP', ÇAPRAZARA: 'XLOOKUP',
+  TARİH: 'DATE', YIL: 'YEAR', AY: 'MONTH', GÜN: 'DAY', HAFTANINGÜNÜ: 'WEEKDAY', GÜNSAY: 'DAYS', METNEÇEVİR: 'TEXT', YERİNEKOY: 'SUBSTITUTE',
+  PARÇAAL: 'MID', BUL: 'FIND', 'YAZIM.DÜZENİ': 'PROPER', YİNELE: 'REPT', SAYIYAÇEVİR: 'VALUE', TAVANAYUVARLA: 'CEILING', TABANAYUVARLA: 'FLOOR',
+  ÇOKETOPLA: 'SUMIFS', ÇOKEĞERSAY: 'COUNTIFS', ÇOKEĞERORTALAMA: 'AVERAGEIFS', EĞERHATA: 'IFERROR', EBOŞSA: 'ISBLANK', ESAYIYSA: 'ISNUMBER', EMETİNSE: 'ISTEXT',
 };
 FN.PRODUCT = (...a) => nums(a).reduce((s, n) => s * n, 1);
 FN.CONCATENATE = FN.CONCAT;
 export const FUNCTION_NAMES = [...Object.keys(FN), ...Object.keys(TR)].sort();
 export const toEnglishName = n => TR[n] || n;
 
-const TOKEN = /\s+|"(?:[^"]|"")*"|\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+|[A-ZÇĞİÖŞÜ_][A-ZÇĞİÖŞÜ0-9_.]*|\d+(?:\.\d+)?(?:E[+-]?\d+)?|<=|>=|<>|[-+*/^&(),;:<>=%]/giy;
+const TOKEN = /\s+|"(?:[^"]|"")*"|(?:'[^']+'|[A-Za-zÇĞİÖŞÜçğıöşü_][\wÇĞİÖŞÜçğıöşü.]*)!\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+|[A-ZÇĞİÖŞÜ_][A-ZÇĞİÖŞÜ0-9_.]*|\d+(?:\.\d+)?(?:E[+-]?\d+)?|<=|>=|<>|[-+*/^&(),;:<>=%]/giy;
 
 export function tokenize(src) {
   const out = []; TOKEN.lastIndex = 0;
@@ -132,17 +178,25 @@ export function tokenize(src) {
 function compile(src) {
   const toks = tokenize(src);
   let js = '';
-  toks.forEach((t, i) => {
-    const next = toks[i + 1];
+  const stack = []; // parantez yığını: 'p' normal, 'lazy' EĞERHATA (tembel değerlendirme)
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i], next = toks[i + 1];
     const up = t.toLocaleUpperCase('tr');
     if (t[0] === '"') js += JSON.stringify(t.slice(1, -1).replace(/""/g, '"'));
+    else if (t.includes('!')) {
+      const bang = t.lastIndexOf('!');
+      const sheet = t.slice(0, bang).replace(/^'|'$/g, ''), ref = t.slice(bang + 1).toUpperCase();
+      if (ref.includes(':')) { const [a, b] = ref.split(':'); js += `R(${JSON.stringify(a)},${JSON.stringify(b)},${JSON.stringify(sheet)})`; }
+      else js += `V(${JSON.stringify(ref)},${JSON.stringify(sheet)})`;
+    }
     else if (t.includes(':') && /\d/.test(t)) { const [a, b] = t.toUpperCase().split(':'); js += `R(${JSON.stringify(a)},${JSON.stringify(b)})`; }
     else if (/^[A-ZÇĞİÖŞÜ_]/i.test(t)) {
       if (next === '(') {
         const en = t.toUpperCase();
         const name = TR[up] || TR[en] || (FN[en] ? en : FN[up] ? up : null);
         if (!name) throw new FormulaError('#AD?');
-        js += `F.${name}`;
+        if (name === 'IFERROR') { js += 'F.IFERROR(()=>('; stack.push('lazy'); i++; }
+        else js += `F.${name}`;
       }
       else if (up === 'TRUE' || up === 'DOĞRU') js += 'true';
       else if (up === 'FALSE' || up === 'YANLIŞ') js += 'false';
@@ -150,40 +204,45 @@ function compile(src) {
       else throw new FormulaError('#AD?');
     }
     else if (/^\d/.test(t)) js += t;
-    else js += { '^': '**', '&': '+""+', '=': '==', '<>': '!=', ';': ',', '%': '/100' }[t] ?? t;
-  });
+    else if (t === '(') { stack.push('p'); js += '('; }
+    else if (t === ')') { const k = stack.pop(); js += k === 'lazy' ? '))' : ')'; }
+    else if (t === ';' || t === ',') js += stack[stack.length - 1] === 'lazy' ? '),()=>(' : ',';
+    else js += { '^': '**', '&': '+""+', '=': '==', '<>': '!=', '%': '/100' }[t] ?? t;
+  }
   return new Function('V', 'R', 'F', `"use strict";return (${js || '""'});`);
 }
 
 const compiled = new Map();
 
-// getRaw(address) -> ham hücre içeriği
+// getRaw(adres, sayfaAdı) -> ham hücre içeriği. Döndürülen fonksiyon: valueOf(adres, sayfaAdı)
 export function createEvaluator(getRaw) {
   const cache = new Map(), visiting = new Set();
+  const norm = sh => (sh || '').toLocaleLowerCase('tr');
 
-  function valueOf(a) {
-    if (cache.has(a)) return cache.get(a);
-    if (visiting.has(a)) return new FormulaError('#DÖNGÜ!');
-    visiting.add(a);
+  function valueOf(a, sheet = '') {
+    const key = norm(sheet) + '!' + a;
+    if (cache.has(key)) return cache.get(key);
+    if (visiting.has(key)) return new FormulaError('#DÖNGÜ!');
+    visiting.add(key);
     let v;
-    try { v = compute(getRaw(a)); }
+    try { v = compute(getRaw(a, sheet), sheet); }
     catch (e) { v = e instanceof FormulaError ? e : new FormulaError(e instanceof SyntaxError ? '#AD?' : '#DEĞER!'); }
-    visiting.delete(a);
-    cache.set(a, v);
+    visiting.delete(key);
+    cache.set(key, v);
     return v;
   }
-  function V(a) {
-    const v = valueOf(a.replace(/\$/g, ''));
+  function V(a, sheet) {
+    const v = valueOf(a.replace(/\$/g, ''), sheet);
     if (v instanceof FormulaError) throw v;
     return v === '' ? 0 : v;
   }
-  function R(a, b) {
+  function R(a, b, sheet) {
     const p = parseRef(a), q = parseRef(b);
     const rows = [];
     for (let r = Math.min(p.r, q.r); r <= Math.max(p.r, q.r); r++) {
       const row = [];
       for (let c = Math.min(p.c, q.c); c <= Math.max(p.c, q.c); c++) {
-        const v = valueOf(addr(r, c));
+        const v = valueOf(addr(r, c), sheet);
         if (v instanceof FormulaError) throw v;
         row.push(v);
       }
@@ -192,13 +251,13 @@ export function createEvaluator(getRaw) {
     const flat = rows.flat(); flat.rows = rows;
     return flat;
   }
-  function compute(raw) {
+  function compute(raw, sheet) {
     if (raw == null || raw === '') return '';
     if (typeof raw !== 'string') return raw;
     if (raw[0] !== '=') { const n = parseNumber(raw); return n === null ? raw : n; }
     let fn = compiled.get(raw);
     if (!fn) { fn = compile(raw.slice(1)); compiled.set(raw, fn); }
-    let v = fn(V, R, FN);
+    let v = fn((a, sh) => V(a, sh ?? sheet), (a, b, sh) => R(a, b, sh ?? sheet), FN);
     if (Array.isArray(v)) v = v[0] ?? '';
     if (typeof v === 'number' && !isFinite(v)) throw new FormulaError('#SAYI/0!');
     return v;
@@ -209,7 +268,7 @@ export function createEvaluator(getRaw) {
 // Satır/sütun eklenince formüllerdeki başvuruları kaydır
 export function shiftRefs(formula, fn) {
   if (typeof formula !== 'string' || formula[0] !== '=') return formula;
-  return formula.replace(/("(?:[^"]|"")*")|(\$?)([A-Z]{1,3})(\$?)(\d+)(?![A-Za-z(])/g, (m, s, d1, col, d2, row) => {
+  return formula.replace(/("(?:[^"]|"")*"|'[^']*'![$A-Z0-9:]+|[\wÇĞİÖŞÜçğıöşü.]+![$A-Z0-9:]+)|(?<![\wÇĞİÖŞÜçğıöşü.])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(])/g, (m, s, d1, col, d2, row) => {
     if (s) return s;
     const res = fn(+row - 1, colIndex(col));
     if (!res) return '#BAŞV!';
@@ -217,11 +276,19 @@ export function shiftRefs(formula, fn) {
   });
 }
 
-export function formatValue(v, fmt) {
+export function formatValue(v, fmt, dec) {
   if (v instanceof FormulaError) return v.code;
   if (typeof v === 'boolean') return v ? 'DOĞRU' : 'YANLIŞ';
   if (typeof v !== 'number') return v;
+  if (dec != null && (!fmt || fmt === 'fix2' || fmt === 'thou')) return v.toLocaleString('tr-TR', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: fmt === 'thou' || Math.abs(v) >= 10000 });
+  if (dec != null && (fmt === 'try' || fmt === 'usd' || fmt === 'eur')) return v.toLocaleString('tr-TR', { style: 'currency', currency: { try: 'TRY', usd: 'USD', eur: 'EUR' }[fmt], minimumFractionDigits: dec, maximumFractionDigits: dec });
+  if (dec != null && fmt === 'pct') return v.toLocaleString('tr-TR', { style: 'percent', minimumFractionDigits: dec, maximumFractionDigits: dec });
   switch (fmt) {
+    case 'thou': return v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: true });
+    case 'int': return Math.round(v).toLocaleString('tr-TR');
+    case 'eur': return v.toLocaleString('tr-TR', { style: 'currency', currency: 'EUR' });
+    case 'sci': return v.toExponential(2).replace('.', ',');
+    case 'date': { const d = new Date(Math.round((v - 25569) * 864e5)); return isNaN(d) ? String(v) : d.toLocaleDateString('tr-TR', { timeZone: 'UTC' }); }
     case 'fix2': return v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     case 'try': return v.toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
     case 'usd': return v.toLocaleString('tr-TR', { style: 'currency', currency: 'USD' });

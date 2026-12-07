@@ -22,6 +22,7 @@
       <a href="#posta" data-view="mail" style="--c:var(--c-mail)" title="Posta"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Posta</span><b class="badge" id="mailBadge" hidden></b></a>
       <a href="#takvim" data-view="calendar" style="--c:var(--c-cal)" title="Takvim"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Takvim</span></a>
       <a href="#kisiler" data-view="people" style="--c:var(--c-people)" title="Kişiler"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 20c0-3-2-5-5-5"/></svg><span>Kişiler</span></a>
+      <a href="#notlar" data-view="notes" style="--c:var(--c-notes)" title="Not Defteri"><svg viewBox="0 0 24 24"><path d="M5 3h12a2 2 0 0 1 2 2v16l-4-3-4 3-4-3-4 3V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h4"/></svg><span>Notlar</span></a>
       <hr>
       <a href="#belgeler" data-view="files" data-type="doc" style="--c:var(--c-doc)" title="Belgeler"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg><span>Belgeler</span></a>
       <a href="#tablolar" data-view="files" data-type="sheet" style="--c:var(--c-sheet)" title="Tablolar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><span>Tablolar</span></a>
@@ -53,6 +54,7 @@
           <button class="create" data-new="sheet" style="--c:var(--c-sheet)"><span class="glyph">Σ</span><b>Tablo</b><small>Formüller, grafikler, Excel</small></button>
           <button class="create" data-new="slides" style="--c:var(--c-slides)"><span class="glyph">▶</span><b>Sunum</b><small>Slaytlar, temalar, PowerPoint</small></button>
           <button class="create" data-act="compose" style="--c:var(--c-mail)"><span class="glyph">@</span><b>E-posta</b><small>Outlook hesabınla gönder</small></button>
+          <button class="create" data-act="meeting" style="--c:var(--c-notes)"><span class="glyph">●</span><b>Toplantı</b><small>Dinle, yazıya dök, özetle</small></button>
         </div>
         <div class="widgets">
           <article class="card widget" id="wMail" style="--c:var(--c-mail)">
@@ -88,6 +90,7 @@
     <section id="mail" class="view" hidden></section>
     <section id="calendar" class="view" hidden></section>
     <section id="people" class="view" hidden></section>
+    <section id="notes" class="view" hidden></section>
 
     <!-- Düzenleyici -->
     <section id="editor" class="view" hidden>

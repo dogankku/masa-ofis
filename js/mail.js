@@ -286,7 +286,10 @@ async function pickMasaFile(cb) {
     cb(new File(['﻿' + html], f.title + '.doc', { type: 'application/msword' }));
   } else {
     const { createEvaluator, formatValue, addr, parseRef } = await import('./formula.js');
-    const cells = f.content?.cells || {}; const ev = createEvaluator(a => cells[a]);
+    const { normalizeSheet } = await import('./sheet.js');
+    const sh = normalizeSheet(f.content); const first = sh.sheets[0];
+    const ev = createEvaluator((a, s) => (s ? sh.sheets.find(x => x.name.toLocaleLowerCase('tr') === s.toLocaleLowerCase('tr')) : first)?.cells[a]);
+    const cells = first.cells;
     let mr = 0, mc = 0; for (const k of Object.keys(cells)) { const p = parseRef(k); mr = Math.max(mr, p.r); mc = Math.max(mc, p.c); }
     const lines = []; for (let r = 0; r <= mr; r++) { const row = []; for (let c = 0; c <= mc; c++) { const v = String(formatValue(ev(addr(r, c)))); row.push(/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v); } lines.push(row.join(';')); }
     cb(new File(['﻿' + lines.join('\r\n')], f.title + '.csv', { type: 'text/csv' }));

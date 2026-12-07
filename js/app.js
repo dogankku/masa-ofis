@@ -1,6 +1,6 @@
 import { store, uid, toast, loadScript, LIBS, esc } from './store.js';
 import { Writer } from './writer.js';
-import { Sheet, sheetFromWorkbook } from './sheet.js';
+import { Sheet, sheetFromWorkbook, normalizeSheet } from './sheet.js';
 import { Slides } from './slides.js';
 import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
 import { initAccountUI } from './account.js';
@@ -8,6 +8,7 @@ import { handleCallback, isConnected, onMs } from './ms.js';
 import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initials } from './mail.js';
 import { showCalendar, todayEvents, hm } from './calendar.js';
 import { showPeople } from './people.js';
+import { showNotes, flushNotes } from './notes.js';
 
 const MODULES = { doc: Writer, sheet: Sheet, slides: Slides };
 const TYPE_INFO = {
@@ -15,7 +16,7 @@ const TYPE_INFO = {
   sheet: { letter: 'T', label: 'Tablo', plural: 'Tablolar', untitled: 'Adsız tablo', color: 'var(--c-sheet)', route: 'tablolar' },
   slides: { letter: 'S', label: 'Sunum', plural: 'Sunumlar', untitled: 'Adsız sunum', color: 'var(--c-slides)', route: 'sunumlar' },
 };
-const ROUTES = { ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
+const ROUTES = { ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', notlar: 'notes', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
 const ROUTE_TYPE = { belgeler: 'doc', tablolar: 'sheet', sunumlar: 'slides' };
 const $ = id => document.getElementById(id);
 let current = null; // açık dosya { file, instance }
@@ -36,7 +37,7 @@ function preview(f) {
     return `<div class="sheetlet">${txt}</div>`;
   }
   if (f.type === 'sheet') {
-    const cells = f.content?.cells || {};
+    const cells = normalizeSheet(f.content).sheets[0].cells;
     const rows = [];
     for (let r = 1; r <= 9; r++) { const row = []; for (const c of 'ABCD') row.push(esc(String(cells[c + r] ?? '').slice(0, 10))); rows.push(`<tr>${row.map(v => `<td style="border:1px solid #2a2e38;padding:1px 3px;height:9px">${v.startsWith('=') ? '<i>ƒx</i>' : v}</td>`).join('')}</tr>`); }
     return `<div class="sheetlet dark" style="padding:0"><table style="border-collapse:collapse;width:100%;font-size:6px">${rows.join('')}</table></div>`;
@@ -69,7 +70,7 @@ $('filesGrid').addEventListener('click', handleFileClick);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList?.contains('fcard')) openFile(e.target.dataset.id); });
 
 async function renderHome() {
-  const all = (await store.all()).sort((a, b) => b.updated - a.updated);
+  const all = (await store.all()).filter(f => TYPE_INFO[f.type]).sort((a, b) => b.updated - a.updated);
   const files = all.filter(f => filter === 'all' || f.type === filter).slice(0, 12);
   $('fileList').innerHTML = fileCards(files, ['Masan boş', 'Yukarıdan bir belge, tablo ya da sunum başlat.']);
   const h = new Date().getHours();
@@ -108,6 +109,7 @@ $('filesNew').onclick = () => createFile(filesType);
 
 document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => createFile(b.dataset.new));
 document.querySelector('[data-act="compose"]').onclick = () => openCompose();
+document.querySelector('[data-act="meeting"]').onclick = () => { sessionStorage.setItem('masa-ofis-meeting', '1'); location.hash = '#notlar'; if (!$('notes').hidden) showNotes($('notes')); };
 document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('active', x === b));
   filter = b.dataset.filter; renderHome();
@@ -172,7 +174,9 @@ async function sendFileByMail(id) {
   if (f.type === 'doc') att = new File(['﻿' + `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"></head><body>${f.content?.html || ''}</body></html>`], f.title + '.doc', { type: 'application/msword' });
   else {
     const { createEvaluator, formatValue, addr, parseRef } = await import('./formula.js');
-    const cells = f.content?.cells || {}; const ev = createEvaluator(a => cells[a]);
+    const sh = normalizeSheet(f.content); const first = sh.sheets[0];
+    const ev = createEvaluator((a, s) => (s ? sh.sheets.find(x => x.name.toLocaleLowerCase('tr') === s.toLocaleLowerCase('tr')) : first)?.cells[a]);
+    const cells = first.cells;
     let mr = 0, mc = 0; for (const k of Object.keys(cells)) { const p = parseRef(k); mr = Math.max(mr, p.r); mc = Math.max(mc, p.c); }
     const lines = []; for (let r = 0; r <= mr; r++) { const row = []; for (let c = 0; c <= mc; c++) row.push(String(formatValue(ev(addr(r, c))))); lines.push(row.join(';')); }
     att = new File(['﻿' + lines.join('\r\n')], f.title + '.csv', { type: 'text/csv' });
@@ -212,7 +216,8 @@ window.addEventListener('beforeunload', () => current && saveNow());
 
 // ---------- Yönlendirme ----------
 function showView(name) {
-  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'editor']) $(v).hidden = v !== name;
+  if ($('notes').hidden === false && name !== 'notes') flushNotes();
+  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'editor']) $(v).hidden = v !== name;
   $('topbar').hidden = name === 'editor';
 }
 function markRail(key) {
@@ -225,12 +230,13 @@ function route() {
   closeEditor();
   const view = ROUTES[h] || 'home';
   showView(view); markRail(ROUTES[h] ? h : 'ana');
-  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
+  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', notes: 'Not Defteri', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
   if (view === 'home') renderHome();
   if (view === 'files') { filesType = ROUTE_TYPE[h]; $('filesSearch').value = ''; renderFiles(); }
   if (view === 'mail') showMail($('mail'));
   if (view === 'calendar') showCalendar($('calendar'));
   if (view === 'people') showPeople($('people'));
+  if (view === 'notes') { const id = sessionStorage.getItem('masa-ofis-open-note'); sessionStorage.removeItem('masa-ofis-open-note'); showNotes($('notes'), id); }
 }
 function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); }
 window.addEventListener('hashchange', route);
@@ -239,7 +245,9 @@ window.addEventListener('hashchange', route);
 const pal = $('palette'), palIn = $('paletteInput'), palList = $('paletteList');
 let palItems = [], palSel = 0;
 async function openPalette(prefill = '') {
-  const files = (await store.all()).sort((a, b) => b.updated - a.updated);
+  const everything = (await store.all()).sort((a, b) => b.updated - a.updated);
+  const files = everything.filter(f => TYPE_INFO[f.type]);
+  const noteFiles = everything.filter(f => f.type === 'note');
   const actions = [
     { g: 'Oluştur', t: 'Yeni belge', k: 'yeni belge word', c: 'var(--c-doc)', l: 'B', run: () => createFile('doc') },
     { g: 'Oluştur', t: 'Yeni tablo', k: 'yeni tablo excel', c: 'var(--c-sheet)', l: 'T', run: () => createFile('sheet') },
@@ -253,6 +261,9 @@ async function openPalette(prefill = '') {
     { g: 'Git', t: 'Tablolar', k: 'tablolar', c: 'var(--c-sheet)', l: 'T', run: () => location.hash = '#tablolar' },
     { g: 'Git', t: 'Sunumlar', k: 'sunumlar', c: 'var(--c-slides)', l: 'S', run: () => location.hash = '#sunumlar' },
     { g: 'Git', t: 'Tanıtım sayfası', k: 'tanıtım hakkında', c: 'var(--c-home)', l: 'i', run: () => location.href = 'tanitim/' },
+    { g: 'Git', t: 'Not Defteri', k: 'notlar not defteri onenote', c: 'var(--c-notes)', l: '✎', run: () => location.hash = '#notlar' },
+    { g: 'Oluştur', t: 'Toplantı kaydı başlat', k: 'toplantı kayıt dinle yazıya dök', c: 'var(--c-notes)', l: '●', run: () => { sessionStorage.setItem('masa-ofis-meeting', '1'); location.hash = '#notlar'; } },
+    ...noteFiles.map(f => ({ g: 'Notlar', t: f.title || 'Başlıksız not', k: f.title + ' not', c: 'var(--c-notes)', l: '✎', sub: relTime(f.updated), run: () => { sessionStorage.setItem('masa-ofis-open-note', f.id); location.hash = '#notlar'; if (!$('notes').hidden) showNotes($('notes'), f.id); } })),
     ...files.map(f => ({ g: 'Dosyalar', t: f.title, k: f.title, c: TYPE_INFO[f.type].color, l: TYPE_INFO[f.type].letter, sub: relTime(f.updated), run: () => openFile(f.id) })),
   ];
   const render = () => {

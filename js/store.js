@@ -1,20 +1,24 @@
 // IndexedDB tabanlı yerel dosya deposu
-const DB_NAME = 'masa-ofis', STORE = 'files';
+const DB_NAME = 'masa-ofis', STORE = 'files', BLOBS = 'blobs';
 let dbPromise;
 
 function openDb() {
   return dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(BLOBS)) db.createObjectStore(BLOBS); // ses kayıtları gibi büyük dosyalar (yalnızca bu cihazda)
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-function run(mode, fn) {
+function run(mode, fn, name = STORE) {
   return openDb().then(db => new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const req = fn(tx.objectStore(STORE));
+    const tx = db.transaction(name, mode);
+    const req = fn(tx.objectStore(name));
     tx.oncomplete = () => resolve(req?.result);
     tx.onerror = () => reject(tx.error);
   }));
@@ -25,6 +29,11 @@ export const store = {
   get: id => run('readonly', s => s.get(id)),
   put: file => run('readwrite', s => s.put(file)),
   remove: id => run('readwrite', s => s.delete(id)),
+};
+export const blobs = {
+  get: k => run('readonly', s => s.get(k), BLOBS),
+  put: (k, v) => run('readwrite', s => s.put(v, k), BLOBS),
+  remove: k => run('readwrite', s => s.delete(k), BLOBS),
 };
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
