@@ -3,6 +3,8 @@
 import { graph, isConnected } from './ms.js';
 import { esc, toast, uid } from './store.js';
 import { modal, confirmBox, popup } from './ui.js';
+import { connectedProviders } from './mail-providers.js';
+import { buildICS, icsFile } from './ics.js';
 
 const K_LOCAL = 'masa-ofis-events', K_FIRED = 'masa-ofis-reminded';
 const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -23,7 +25,7 @@ const fromGraph = e => ({
   id: e.id, source: 'outlook', title: e.subject || '(başlıksız)', allDay: e.isAllDay,
   start: e.isAllDay ? new Date(e.start.dateTime.slice(0, 10) + 'T00:00') : new Date(e.start.dateTime + 'Z'),
   end: e.isAllDay ? new Date(e.end.dateTime.slice(0, 10) + 'T00:00') : new Date(e.end.dateTime + 'Z'),
-  location: e.location?.displayName || '', color: '#38bdf8', remind: e.isReminderOn ? e.reminderMinutesBeforeStart : -1, recurring: e.type === 'occurrence', link: e.webLink,
+  location: e.location?.displayName || '', attendees: (e.attendees || []).map(a => a.emailAddress?.address).filter(Boolean), color: '#38bdf8', remind: e.isReminderOn ? e.reminderMinutesBeforeStart : -1, recurring: e.type === 'occurrence', link: e.webLink,
 });
 // Yerel tekrarları aralık içinde aç
 function expandLocal(e, from, to) {
@@ -48,7 +50,7 @@ export async function eventsBetween(from, to) {
   const out = local.all().flatMap(e => expandLocal(e, from, to));
   if (isConnected()) {
     try {
-      let url = `/me/calendarview?startDateTime=${from.toISOString()}&endDateTime=${to.toISOString()}&$top=250&$select=id,subject,start,end,isAllDay,location,webLink,isReminderOn,reminderMinutesBeforeStart,type&$orderby=start/dateTime`;
+      let url = `/me/calendarview?startDateTime=${from.toISOString()}&endDateTime=${to.toISOString()}&$top=250&$select=id,subject,start,end,isAllDay,location,webLink,isReminderOn,reminderMinutesBeforeStart,type,attendees&$orderby=start/dateTime`;
       while (url) { const r = await graph(url); out.push(...r.value.map(fromGraph)); url = r['@odata.nextLink']; }
     } catch (e) { if (!e.needLogin) toast('Outlook takvimi yüklenemedi: ' + e.message); }
   }
@@ -177,13 +179,21 @@ function showEvent(node) {
     { label: `🕒 ${e.allDay ? 'Tüm gün' : `${e.start.toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })} – ${hm(e.end)}`}`, run: () => {} },
     ...(e.location ? [{ label: `📍 ${esc(e.location)}`, run: () => {} }] : []),
     ...(e.recurring ? [{ label: '↻ Tekrarlayan etkinlik', run: () => {} }] : []),
+    ...(e.attendees?.length ? [{ label: `👥 ${esc(e.attendees.slice(0, 4).join(', '))}${e.attendees.length > 4 ? ` +${e.attendees.length - 4}` : ''}`, run: () => {} }] : []),
+    ...(e.organizer ? [{ label: `Düzenleyen: ${esc(e.organizer)}`, run: () => {} }] : []),
     '-',
   ];
   if (e.source === 'local') {
     const orig = local.all().find(x => x.id === e.id);
     items.push({ label: '✎ Düzenle', run: () => editEvent(orig) });
     if (e.recurring) items.push({ label: '🗑 Yalnızca bu tekrarı sil', run: () => { orig.exdates = [...(orig.exdates || []), e.occ]; local.save(local.all().map(x => x.id === orig.id ? orig : x)); toast('Bu tekrar silindi'); load(); } });
-    items.push({ label: e.recurring ? '🗑 Tüm seriyi sil' : '🗑 Sil', run: async () => { if (await confirmBox('Etkinlik silinsin mi?', e.title, 'Sil')) { local.save(local.all().filter(x => x.id !== e.id)); toast('Silindi'); load(); } } });
+    items.push({ label: e.recurring ? '🗑 Tüm seriyi sil' : '🗑 Sil', run: async () => {
+      const inv = orig.attendees?.length && !orig.organizer;
+      if (await confirmBox('Etkinlik silinsin mi?', inv ? `${e.title} · Katılımcılara iptal bildirimi gönderilir.` : e.title, 'Sil')) {
+        local.save(local.all().filter(x => x.id !== e.id));
+        if (inv) sendInvite(orig, 'CANCEL').catch(err => toast('İptal bildirimi gönderilemedi: ' + err.message));
+        toast('Silindi'); load();
+      } } });
   } else {
     if (e.link) items.push({ label: '↗ Outlook\'ta aç', run: () => window.open(e.link, '_blank', 'noopener') });
     items.push({ label: '🗑 Sil', run: async () => { if (await confirmBox('Outlook etkinliği silinsin mi?', e.title, 'Sil')) { try { await graph(`/me/events/${e.id}`, { method: 'DELETE' }); toast('Silindi'); load(); } catch (err) { toast('Silinemedi: ' + err.message); } } } });
@@ -200,6 +210,7 @@ async function editEvent(ev = {}) {
     { name: 'start', label: 'Başlangıç', type: 'time', value: hhmm(s) }, { name: 'end', label: 'Bitiş', type: 'time', value: hhmm(en) },
     { name: 'allDay', label: 'Tüm gün', type: 'checkbox', value: !!ev.allDay },
     { name: 'location', label: 'Konum', value: ev.location || '' },
+    { name: 'attendees', label: 'Katılımcılar (e-posta, virgülle) — davet gönderilir', value: (ev.attendees || []).join(', '), placeholder: 'ali@ornek.com, ayse@ornek.com' },
     { name: 'rec', label: 'Tekrar', type: 'select', options: Object.entries(REC), value: ev.rec || 'none' },
     { name: 'until', label: 'Tekrar bitişi (isteğe bağlı)', type: 'date', value: ev.until || '' },
     { name: 'remind', label: 'Hatırlatma', type: 'select', options: REM, value: String(ev.remind ?? 15) },
@@ -207,6 +218,8 @@ async function editEvent(ev = {}) {
   ], { ok: isNew ? 'Ekle' : 'Kaydet' });
   if (!v) return;
   if (!v.title.trim()) { toast('Başlık yazın'); return; }
+  const attendees = v.attendees.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  const badA = attendees.find(a => !/^\S+@\S+\.\S+$/.test(a)); if (badA) { toast('Geçersiz e-posta: ' + badA); return; }
   const allDay = v.allDay, start = allDay ? new Date(v.date + 'T00:00') : new Date(`${v.date}T${v.start || '09:00'}`);
   let end = allDay ? addDays(start, 1) : new Date(`${v.date}T${v.end || '10:00'}`); if (end <= start) end = new Date(start.getTime() + 3600e3);
   try {
@@ -218,10 +231,16 @@ async function editEvent(ev = {}) {
         const pattern = { daily: { type: 'daily', interval: 1 }, weekdays: { type: 'weekly', interval: 1, daysOfWeek: days.slice(1, 6) }, weekly: { type: 'weekly', interval: 1, daysOfWeek: [days[start.getDay()]] }, monthly: { type: 'absoluteMonthly', interval: 1, dayOfMonth: start.getDate() }, yearly: { type: 'absoluteYearly', interval: 1, dayOfMonth: start.getDate(), month: start.getMonth() + 1 } }[v.rec];
         body.recurrence = { pattern, range: v.until ? { type: 'endDate', startDate: v.date, endDate: v.until } : { type: 'noEnd', startDate: v.date } };
       }
-      await graph('/me/events', { method: 'POST', body });
+      if (attendees.length) body.attendees = attendees.map(a => ({ emailAddress: { address: a }, type: 'required' }));
+      await graph('/me/events', { method: 'POST', body }); // Outlook davetleri kendisi gönderir
     } else {
-      const item = { id: ev.id || uid(), title: v.title.trim(), allDay, start: start.toISOString(), end: end.toISOString(), location: v.location, rec: v.rec, until: v.until || '', remind: +v.remind, exdates: ev.exdates || [], color: ev.color || COLORS[local.all().length % COLORS.length] };
+      const item = { ...ev, id: ev.id || uid(), title: v.title.trim(), allDay, start: start.toISOString(), end: end.toISOString(), location: v.location, rec: v.rec, until: v.until || '', remind: +v.remind, exdates: ev.exdates || [], color: ev.color || COLORS[local.all().length % COLORS.length], attendees, uid: ev.uid || (uid() + '@masa-ofis'), seq: ev.id ? (ev.seq || 0) + 1 : 0 };
+      delete item.source; delete item.recurring; delete item.occ;
       local.save([...local.all().filter(x => x.id !== item.id), item]);
+      if (attendees.length && !item.organizer) {
+        try { await sendInvite(item, 'REQUEST'); toast(`Davet ${attendees.length} kişiye gönderildi`); }
+        catch (err) { toast('Etkinlik kaydedildi ama davet gönderilemedi: ' + err.message); }
+      }
     }
     toast(isNew ? 'Etkinlik eklendi' : 'Etkinlik güncellendi');
     st.sel = startOfDay(start); if (st.view !== 'month') st.cur = st.sel;
@@ -254,3 +273,25 @@ export async function todayEvents() {
   const d = startOfDay(new Date());
   return eventsBetween(d, addDays(d, 1));
 }
+
+// ---------- Davetler (yerel etkinlik → e-postayla .ics) ----------
+const RRULE = { daily: 'FREQ=DAILY', weekdays: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', weekly: 'FREQ=WEEKLY', monthly: 'FREQ=MONTHLY', yearly: 'FREQ=YEARLY' };
+async function sendInvite(ev, method) {
+  const P = connectedProviders().find(p => p.id === localStorage.getItem('masa-ofis-mail-active') && !p.expired?.()) || connectedProviders().find(p => !p.expired?.());
+  if (!P) throw new Error('Davet göndermek için Posta\'dan bir e-posta hesabı bağla');
+  const me = await P.email();
+  let ics = buildICS({ method, uid: ev.uid, seq: ev.seq || 0, title: ev.title, start: new Date(ev.start), end: new Date(ev.end), allDay: ev.allDay, location: ev.location, organizer: { address: me }, attendees: ev.attendees });
+  if (ev.rec && ev.rec !== 'none' && method === 'REQUEST') ics = ics.replace('BEGIN:VEVENT\r\n', `BEGIN:VEVENT\r\nRRULE:${RRULE[ev.rec]}${ev.until ? ';UNTIL=' + ev.until.replace(/-/g, '') + 'T235959Z' : ''}\r\n`);
+  const when = ev.allDay ? new Date(ev.start).toLocaleDateString('tr-TR', { dateStyle: 'full' }) : new Date(ev.start).toLocaleString('tr-TR', { dateStyle: 'full', timeStyle: 'short' });
+  const subject = (method === 'CANCEL' ? 'İptal: ' : ev.seq ? 'Güncellendi: ' : 'Davet: ') + ev.title;
+  const html = `<p>${method === 'CANCEL' ? 'Bu toplantı iptal edildi.' : 'Toplantıya davetlisiniz.'}</p><p><b>${esc(ev.title)}</b><br>🕒 ${esc(when)}${ev.location ? `<br>📍 ${esc(ev.location)}` : ''}<br>Düzenleyen: ${esc(me)}</p>${method === 'CANCEL' ? '' : '<p>Takvim uygulamanızda (Gmail, Outlook, Apple) “Evet / Belki / Hayır” ile yanıtlayabilirsiniz.</p>'}`;
+  await P.send({ mode: 'new', to: ev.attendees, cc: [], subject, html, files: [icsFile(ics, method)] });
+}
+// Gelen davet kabul edilince yerel takvime ekle (aynı UID varsa güncelle)
+export function addLocalEvent({ uid: u, title, start, end, allDay, location, organizer }) {
+  const list = local.all(), old = list.find(x => x.uid && x.uid === u);
+  const item = { ...(old || {}), id: old?.id || uid(), uid: u, title: title || '(toplantı)', start: new Date(start).toISOString(), end: new Date(end).toISOString(), allDay: !!allDay, location: location || '', rec: 'none', until: '', remind: 15, exdates: [], color: old?.color || '#38bdf8', organizer: organizer || '', attendees: [] };
+  local.save([...list.filter(x => x.id !== item.id), item]);
+  if (st) load();
+}
+export function removeLocalByUid(u) { local.save(local.all().filter(x => x.uid !== u)); if (st) load(); }

@@ -3,11 +3,17 @@ import { Writer } from './writer.js';
 import { Sheet, sheetFromWorkbook, normalizeSheet } from './sheet.js';
 import { Slides } from './slides.js';
 import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
+import { openGallery } from './templates.js';
+import { snapshot, openHistory } from './versions.js';
+import { openShare, fetchShared, saveShared, sharedWithMe, rememberShared, forgetShared } from './share.js';
+import { showTasks, todayTasks, startTaskReminders, rerenderTasks, createTask } from './tasks.js';
+import { showStickies, stickyStrip, rerenderStickies, createSticky } from './sticky.js';
+import { confirmBox } from './ui.js';
 import { initAccountUI } from './account.js';
 import { handleCallback, onMs } from './ms.js';
 import { gHandleCallback, onGoogle } from './google.js';
 import { connectedProviders } from './mail-providers.js';
-import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initials } from './mail.js';
+import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initials, startMailQueue } from './mail.js';
 import { showCalendar, todayEvents, hm, startReminders } from './calendar.js';
 import { showPeople } from './people.js';
 import { showNotes, flushNotes } from './notes.js';
@@ -20,7 +26,7 @@ const TYPE_INFO = {
   sheet: { letter: 'T', label: 'Tablo', plural: 'Tablolar', untitled: 'Adsız tablo', color: 'var(--c-sheet)', route: 'tablolar' },
   slides: { letter: 'S', label: 'Sunum', plural: 'Sunumlar', untitled: 'Adsız sunum', color: 'var(--c-slides)', route: 'sunumlar' },
 };
-const ROUTES = { ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', notlar: 'notes', pdf: 'pdf', mesajlar: 'messages', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
+const ROUTES = { gorevler: 'tasks', yapiskan: 'sticky', ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', notlar: 'notes', pdf: 'pdf', mesajlar: 'messages', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
 const ROUTE_TYPE = { belgeler: 'doc', tablolar: 'sheet', sunumlar: 'slides' };
 const $ = id => document.getElementById(id);
 let current = null; // açık dosya { file, instance }
@@ -81,6 +87,10 @@ async function renderHome() {
   $('greeting').textContent = h < 6 ? 'İyi geceler' : h < 12 ? 'Günaydın' : h < 18 ? 'İyi günler' : 'İyi akşamlar';
   $('todayLabel').textContent = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }) + ` · ${all.length} dosya`;
   renderWidgets();
+  stickyStrip($('skStrip'));
+  const sw = sharedWithMe();
+  $('sharedBox').hidden = !sw.length;
+  $('sharedRow').innerHTML = sw.map(x => `<a class="shared-chip" href="#paylas/${esc(x.token)}" style="--c:${TYPE_INFO[x.type]?.color || 'var(--c-home)'}"><span class="ftype" style="--c:${TYPE_INFO[x.type]?.color || 'var(--c-home)'}">${TYPE_INFO[x.type]?.letter || '?'}</span><span><b>${esc(x.title)}</b><small>${x.mode === 'edit' ? '✎ Düzenleyebilirsin' : '👁 Görüntüleme'}</small></span></a>`).join('');
 }
 async function renderWidgets() {
   const wm = $('wMail').querySelector('.wbody'), wc = $('wCal').querySelector('.wbody');
@@ -97,6 +107,13 @@ async function renderWidgets() {
   const evs = await todayEvents();
   wc.innerHTML = evs.length ? evs.map(e => `<div class="wrow" onclick="location.hash='#takvim'"><span class="when" style="min-width:48px">${e.allDay ? 'Tüm gün' : hm(e.start)}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.location || (e.source === 'outlook' ? 'Outlook' : 'Bu cihaz'))}</small></span></div>`).join('')
     : `<div class="wempty">Bugün takviminde bir şey yok.<a class="btn small" href="#takvim">Etkinlik ekle</a></div>`;
+  const tks = await todayTasks();
+  $('wTasks').innerHTML = tks.length ? `<p class="wsub">Bugünkü görevler · ${tks.length}</p>` + tks.slice(0, 5).map(t => `<div class="wrow" data-task="${t.id}"><span class="tk-check" data-done title="Tamamla"></span><span class="t"><b>${esc(t.title)}</b>${t.content.due && t.content.due < new Date().toISOString().slice(0, 10) ? '<small style="color:var(--c-pdf)">Gecikti</small>' : ''}</span></div>`).join('') : '';
+  $('wTasks').onclick = async e => {
+    const r = e.target.closest('[data-task]'); if (!r) return;
+    if (e.target.closest('[data-done]')) { const t = await store.get(r.dataset.task); t.content.done = true; t.content.doneAt = Date.now(); t.updated = Date.now(); await store.put(t); scheduleSync(); toast('Görev tamamlandı ✓'); rerenderTasks(); renderWidgets(); return; }
+    location.hash = '#gorevler';
+  };
 }
 
 async function renderFiles() {
@@ -111,6 +128,9 @@ async function renderFiles() {
 }
 $('filesSearch').oninput = renderFiles;
 $('filesNew').onclick = () => createFile(filesType);
+$('filesTpl').onclick = () => openTemplates(filesType);
+const openTemplates = type => openGallery((t, title, content) => createFile(t, title, content), { type, preview: f => preview(f) });
+document.querySelector('[data-act="tpl"]').onclick = () => openTemplates();
 
 document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => createFile(b.dataset.new));
 document.querySelector('[data-act="compose"]').onclick = () => openCompose();
@@ -168,6 +188,12 @@ async function openFile(id, discard = false) {
     changed: () => scheduleSave(),
   };
   current = { file, instance: MODULES[file.type](ctx) };
+  snapshot(file).catch(() => {});
+  const hb = document.createElement('button'); hb.className = 'btn'; hb.textContent = '🕘 Geçmiş'; hb.title = 'Sürüm geçmişi';
+  hb.onclick = async () => { await saveNow(); const f = await store.get(file.id); openHistory(f, { current: () => current.instance.serialize(), onRestore: (content, title) => restoreVersion(file.id, content, title), onCopy: (title, content) => createFile(file.type, title, content) }); };
+  const sb = document.createElement('button'); sb.className = 'btn grad'; sb.textContent = '⤴ Paylaş'; sb.title = 'Bağlantıyla paylaş';
+  sb.onclick = async () => { await saveNow(); openShare(file.id, { compose: openCompose }); };
+  $('edActions').prepend(hb, sb);
   // E-postayla gönder (belge ve tablo)
   if (file.type !== 'slides') {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = '✉ E-postayla gönder';
@@ -175,6 +201,81 @@ async function openFile(id, discard = false) {
     $('edActions').prepend(b);
   }
 }
+async function restoreVersion(id, content, title) {
+  clearTimeout(saveTimer);
+  const f = await store.get(id); if (!f) return;
+  f.content = content; if (title) f.title = title; f.updated = Date.now();
+  await store.put(f); scheduleSync();
+  await openFile(id, true); toast('Sürüm geri yüklendi');
+}
+
+// ---------- Paylaşılan dosya (#paylas/<token>) ----------
+async function openShared(token) {
+  closeEditor(); showView('editor'); markRail('');
+  for (const k of ['toolbar', 'edActions', 'statusBar']) $(k).innerHTML = '';
+  $('titleInput').value = 'Paylaşılan dosya'; $('saveState').textContent = '';
+  $('edBody').innerHTML = '<div class="placeholder">Paylaşılan dosya açılıyor…</div>';
+  let d;
+  try { d = await fetchShared(token); } catch (e) { $('edBody').innerHTML = `<div class="placeholder"><div><div class="big">⚠</div>${esc(e.message)}</div></div>`; return; }
+  if (!d || !MODULES[d.type]) { forgetShared(token); $('edBody').innerHTML = '<div class="placeholder"><div><div class="big">🔒</div>Bu paylaşım bağlantısı geçersiz ya da dosyanın sahibi bağlantıyı kaldırmış.</div></div>'; return; }
+  rememberShared({ token, title: d.title, type: d.type, mode: d.mode, t: Date.now() });
+  mountShared(token, d);
+}
+function mountShared(token, d) {
+  if (current) { current.instance.destroy?.(); clearInterval(current.shared?.poll); current = null; }
+  const info = TYPE_INFO[d.type];
+  const file = { id: 'shared:' + token, type: d.type, title: d.title, content: d.content, updated: d.updated };
+  $('edIcon').textContent = info.letter; $('edIcon').style.setProperty('--c', info.color);
+  $('titleInput').value = d.title; $('titleInput').readOnly = d.mode !== 'edit';
+  document.title = d.title + ' – Masa Ofis';
+  for (const k of ['toolbar', 'edBody', 'edActions', 'statusBar']) $(k).innerHTML = '';
+  const sh = { token, mode: d.mode, base: d.updated, dirty: false, saving: false };
+  const ctx = { file, toolbar: $('toolbar'), body: $('edBody'), actions: $('edActions'), status: $('statusBar'), title: () => $('titleInput').value.trim() || info.untitled, changed: () => sharedChanged() };
+  current = { file, instance: MODULES[d.type](ctx), shared: sh };
+  const view = d.mode !== 'edit';
+  $('toolbar').hidden = view; $('edBody').classList.toggle('readonly', view);
+  if (view) $('edBody').querySelectorAll('[contenteditable]').forEach(e => { e.contentEditable = 'false'; });
+  $('saveState').textContent = view ? '👁 Yalnızca görüntüleme' : '✎ Paylaşılan dosya · değişiklikler sahibine kaydedilir';
+  $('saveState').classList.remove('dirty');
+  const cp = document.createElement('button'); cp.className = 'btn'; cp.textContent = '⎘ Kopyasını kaydet';
+  cp.onclick = () => createFile(d.type, d.title + ' (kopya)', current.instance.serialize());
+  $('edActions').prepend(cp);
+  sh.poll = setInterval(async () => {
+    if (!current?.shared || current.shared !== sh || sh.dirty || sh.saving || document.hidden) return;
+    const n = await fetchShared(token).catch(() => null);
+    if (current?.shared === sh && n && n.updated > sh.base) { mountShared(token, n); toast('Dosya başka biri tarafından güncellendi'); }
+  }, 12000);
+}
+let sharedTimer;
+function sharedChanged() {
+  const sh = current?.shared; if (!sh || sh.mode !== 'edit') return;
+  sh.dirty = true; $('saveState').textContent = 'Kaydediliyor…'; $('saveState').classList.add('dirty');
+  clearTimeout(sharedTimer); sharedTimer = setTimeout(saveSharedNow, 1500);
+}
+async function saveSharedNow() {
+  clearTimeout(sharedTimer);
+  const c = current, sh = c?.shared; if (!sh || sh.mode !== 'edit' || !sh.dirty || sh.saving) return;
+  sh.saving = true;
+  try {
+    const title = $('titleInput').value.trim() || TYPE_INFO[c.file.type].untitled, content = c.instance.serialize();
+    let r = await saveShared(sh.token, title, content, sh.base);
+    if (r.conflict) {
+      if (await confirmBox('Dosya bu arada değişti', 'Başka biri aynı dosyayı kaydetti. Kendi sürümünü kaydedersen onlarınki sürüm geçmişinde kalır. Vazgeçersen onların sürümü açılır.', 'Benimkini kaydet')) r = await saveShared(sh.token, title, c.instance.serialize(), sh.base, true);
+      else { sh.saving = false; mountShared(sh.token, { mode: sh.mode, type: c.file.type, title: r.title, content: r.content, updated: r.updated }); return; }
+    }
+    sh.base = r.updated; sh.dirty = false;
+    $('saveState').textContent = '✓ Kaydedildi · paylaşılan dosya'; $('saveState').classList.remove('dirty');
+  } catch (e) { toast('Kaydedilemedi: ' + e.message); }
+  finally { sh.saving = false; }
+}
+// Görüntüleme modunda düzenlemeyi engelle
+document.addEventListener('keydown', e => {
+  if (current?.shared?.mode !== 'view' || !$('edBody').contains(e.target)) return;
+  if (/^(Arrow|Page|Home|End|Tab|Escape)/.test(e.key) || ((e.ctrlKey || e.metaKey) && /^[ac]$/i.test(e.key))) return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+['paste', 'drop', 'cut'].forEach(t => document.addEventListener(t, e => { if (current?.shared?.mode === 'view' && $('edBody').contains(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true));
+
 async function sendFileByMail(id) {
   const f = await store.get(id);
   let att;
@@ -192,10 +293,11 @@ async function sendFileByMail(id) {
 }
 
 let saveTimer;
-function scheduleSave() { setSaved(false); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
+function scheduleSave() { if (current?.shared) return sharedChanged(); setSaved(false); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
 async function saveNow() {
   clearTimeout(saveTimer);
   if (!current) return;
+  if (current.shared) return saveSharedNow();
   const { file, instance } = current;
   file.content = instance.serialize();
   file.title = $('titleInput').value.trim() || TYPE_INFO[file.type].untitled;
@@ -205,6 +307,7 @@ async function saveNow() {
   await store.put(file);
   setSaved(true);
   scheduleSync();
+  snapshot(file).catch(() => {});
 }
 function setSaved(ok) {
   const el = $('saveState');
@@ -213,7 +316,8 @@ function setSaved(ok) {
 }
 function closeEditor(discard = false) {
   if (!current) return;
-  if (discard) clearTimeout(saveTimer); else saveNow();
+  if (current.shared) { clearInterval(current.shared.poll); if (!discard) saveSharedNow(); $('toolbar').hidden = false; $('titleInput').readOnly = false; $('edBody').classList.remove('readonly'); }
+  else if (discard) clearTimeout(saveTimer); else saveNow();
   current.instance.destroy?.();
   current = null;
 }
@@ -225,7 +329,7 @@ window.addEventListener('beforeunload', () => current && saveNow());
 function showView(name) {
   if ($('notes').hidden === false && name !== 'notes') flushNotes();
   if (name !== 'messages') stopMessages();
-  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'pdf', 'messages', 'editor']) $(v).hidden = v !== name;
+  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'pdf', 'messages', 'tasks', 'sticky', 'editor']) $(v).hidden = v !== name;
   $('topbar').hidden = name === 'editor';
 }
 function markRail(key) {
@@ -233,22 +337,25 @@ function markRail(key) {
 }
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'ana';
+  if (h.startsWith('paylas/')) { const t = h.slice(7); if (current?.shared?.token !== t) openShared(t); return; }
   if (h.startsWith('f/')) { const f = h.slice(2); if (current?.file.id !== f) openFile(f); markRail(''); return; }
   if (!ROUTES[h] && h.length > 6) { location.replace('#f/' + h); return; } // eski bağlantılar
   closeEditor();
   const view = ROUTES[h] || 'home';
   showView(view); markRail(ROUTES[h] ? h : 'ana');
-  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', notes: 'Not Defteri', pdf: 'PDF', messages: 'Mesajlar', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
+  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', notes: 'Not Defteri', pdf: 'PDF', messages: 'Mesajlar', tasks: 'Görevler', sticky: 'Yapışkan notlar', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
   if (view === 'home') renderHome();
   if (view === 'files') { filesType = ROUTE_TYPE[h]; $('filesSearch').value = ''; renderFiles(); }
   if (view === 'mail') showMail($('mail'));
   if (view === 'calendar') showCalendar($('calendar'));
   if (view === 'people') showPeople($('people'));
   if (view === 'messages') showMessages($('messages'));
+  if (view === 'tasks') showTasks($('tasks'));
+  if (view === 'sticky') { const id = sessionStorage.getItem('masa-ofis-open-sticky'); sessionStorage.removeItem('masa-ofis-open-sticky'); showStickies($('sticky'), id); }
   if (view === 'pdf') showPdf($('pdf'), { createDoc: (title, html) => createFile('doc', title, { html }) });
   if (view === 'notes') { const id = sessionStorage.getItem('masa-ofis-open-note'); sessionStorage.removeItem('masa-ofis-open-note'); showNotes($('notes'), id); }
 }
-function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); }
+function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); rerenderTasks(); rerenderStickies(); }
 window.addEventListener('hashchange', route);
 
 // ---------- Komut paleti (Ctrl+K) ----------
@@ -262,6 +369,11 @@ async function openPalette(prefill = '') {
     { g: 'Oluştur', t: 'Yeni belge', k: 'yeni belge word', c: 'var(--c-doc)', l: 'B', run: () => createFile('doc') },
     { g: 'Oluştur', t: 'Yeni tablo', k: 'yeni tablo excel', c: 'var(--c-sheet)', l: 'T', run: () => createFile('sheet') },
     { g: 'Oluştur', t: 'Yeni sunum', k: 'yeni sunum powerpoint', c: 'var(--c-slides)', l: 'S', run: () => createFile('slides') },
+    { g: 'Oluştur', t: 'Şablondan oluştur', k: 'şablon dilekçe fatura cv özgeçmiş bütçe resmi yazı teklif', c: 'var(--c-home)', l: '❖', run: () => openTemplates() },
+    { g: 'Oluştur', t: 'Yeni görev', k: 'yeni görev yapılacak todo', c: 'var(--c-task)', l: '☑', run: async () => { await createTask({ title: 'Yeni görev', myDay: true }); location.hash = '#gorevler'; } },
+    { g: 'Oluştur', t: 'Yeni yapışkan not', k: 'yeni yapışkan not post-it sticky', c: 'var(--c-sticky)', l: '🗒', run: async () => { const n = await createSticky(); sessionStorage.setItem('masa-ofis-open-sticky', n.id); location.hash = '#yapiskan'; if (!$('sticky').hidden) showStickies($('sticky'), n.id); } },
+    { g: 'Git', t: 'Görevler', k: 'görevler yapılacaklar to do', c: 'var(--c-task)', l: '☑', run: () => location.hash = '#gorevler' },
+    { g: 'Git', t: 'Yapışkan notlar', k: 'yapışkan notlar post-it pano', c: 'var(--c-sticky)', l: '🗒', run: () => location.hash = '#yapiskan' },
     { g: 'Oluştur', t: 'Yeni e-posta', k: 'yeni eposta mail outlook', c: 'var(--c-mail)', l: '@', run: () => openCompose() },
     { g: 'Git', t: 'Ana sayfa', k: 'ana sayfa', c: 'var(--c-home)', l: '⌂', run: () => location.hash = '#ana' },
     { g: 'Git', t: 'Posta', k: 'posta mail gelen kutusu outlook', c: 'var(--c-mail)', l: '✉', run: () => location.hash = '#posta' },
@@ -319,5 +431,7 @@ handleCallback().then(ret => { if (ret) { toast('Microsoft hesabı bağlandı');
   .finally(() => route());
 initCloud();
 startReminders();
+startTaskReminders();
+startMailQueue();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

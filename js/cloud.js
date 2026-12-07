@@ -13,6 +13,8 @@ export const onCloud = fn => { listeners.add(fn); fn({ type: 'state', state, use
 const emit = ev => listeners.forEach(fn => fn(ev));
 function setState(s) { state = s; emit({ type: 'state', state, user }); }
 export const currentUser = () => user;
+export const cloudClient = () => sb;
+let readyFn; export const cloudReady = new Promise(r => { readyFn = r; });
 
 export async function initCloud() {
   try {
@@ -20,6 +22,7 @@ export async function initCloud() {
     sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' } });
   } catch {
     setState('offline'); // internet yok: uygulama yerel modda çalışır
+    readyFn();
     window.addEventListener('online', () => !sb && initCloud(), { once: true });
     return;
   }
@@ -34,6 +37,7 @@ export async function initCloud() {
     if (user && user.id !== prev) setTimeout(sync, 0);
   });
   setState(user ? 'synced' : 'local');
+  readyFn();
   if (user) sync();
   window.addEventListener('online', () => sync());
   window.addEventListener('offline', () => user && setState('offline'));

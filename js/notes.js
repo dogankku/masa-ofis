@@ -133,6 +133,7 @@ async function openPage(id, focusTitle = false) {
       <button data-c="insertUnorderedList" title="Liste">•</button><button data-n="todo" title="Yapılacak kutusu">☑</button>
       <button data-n="table" title="Tablo">▦</button><label title="Resim ekle">🖼<input type="file" accept="image/*" hidden id="nImg"></label>
       <button data-n="stamp" title="Tarih/saat damgası">🕒</button>
+      <button data-n="totasks" title="Yapılacak kutularını Görevler'e aktar">☑➜ Görevlere</button>
       <span class="spacer"></span>
       <select id="nNb" title="Not defteri">${nbOpts}</select>
       <button data-n="pin" title="Sabitle">${p.content?.pinned ? '📌 Sabit' : '📌'}</button>
@@ -178,7 +179,8 @@ async function openPage(id, focusTitle = false) {
     if (n === 'todo') { body.focus(); document.execCommand('insertHTML', false, '<ul class="todo"><li><br></li></ul>'); changed(); }
     if (n === 'table') { body.focus(); document.execCommand('insertHTML', false, '<table><tr><td><br></td><td><br></td><td><br></td></tr><tr><td><br></td><td><br></td><td><br></td></tr></table><p><br></p>'); changed(); }
     if (n === 'stamp') { body.focus(); document.execCommand('insertText', false, new Date().toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }) + ' — '); changed(); }
-    if (n === 'pin') { st.editor.pinned = !st.editor.pinned; b.textContent = st.editor.pinned ? '📌 Sabit' : '📌'; await flush(true); renderPages(); }
+    if (n === 'totasks') { await flush(true); const { tasksFromNote } = await import('./tasks.js'); tasksFromNote(id, title.value || 'Not', body.innerHTML); return; }
+        if (n === 'pin') { st.editor.pinned = !st.editor.pinned; b.textContent = st.editor.pinned ? '📌 Sabit' : '📌'; await flush(true); renderPages(); }
     if (n === 'del') {
       if (!await confirmBox('Sayfa silinsin mi?', 'Bu işlem geri alınamaz.', 'Sil')) return;
       const f = await store.get(id); clearTimeout(st.saveT); st.editor = null;

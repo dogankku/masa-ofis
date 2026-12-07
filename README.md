@@ -58,3 +58,12 @@ GitHub Pages'e doğrudan konabilir.
 2. **OAuth izin ekranı**: Harici, kendi e-postanı test kullanıcısı olarak ekle.
 3. **Kimlik bilgileri → OAuth istemci kimliği → Web uygulaması**: JavaScript kaynağı `https://dogankku.github.io`, yönlendirme `https://dogankku.github.io/masa-ofis/google-auth.html`.
 4. İstemci kimliğini Masa Ofis › Posta › Hesap ekle ekranına yapıştır.
+
+## v0.7 — paylaşım, görevler, şablonlar, yapışkan notlar, Outlook ekleri
+- **Paylaşım:** belge/tablo/sunumu bağlantıyla paylaş (görüntüleyebilir ya da düzenleyebilir; hesap gerekmez). Çakışma algılama, bağlantıyı kaldırma, "Benimle paylaşılanlar".
+- **Sürüm geçmişi:** otomatik sürümler (en fazla 10 dakikada bir), adlandırılmış sürüm, önizleme, geri yükleme, kopya olarak açma.
+- **Görevler (To Do):** Günüm, Önemli, Planlanan, listeler, adımlar, son tarih, hatırlatma, tekrar; e-postadan ve nottan görev.
+- **Şablon galerisi:** dilekçe, resmi yazı, istifa, CV, ön yazı, fiyat teklifi, tutanak, rapor; bütçe, KDV'li fatura (yazıyla tutar), stok, satış, maaş, proje planı, not çizelgesi; 3 sunum.
+- **Yeni formüller:** `KDV`, `KDVLİ`, `KDVSİZ`, `YAZIYLA`.
+- **Yapışkan notlar:** renkli, sürüklenebilir, boyutlandırılabilir notlar; ana sayfada şerit.
+- **Posta:** imza (logo dahil), gelen kutusu kuralları (sunucuda), zamanlanmış gönderim, toplantı daveti gönderme ve Katılacağım/Belki/Hayır yanıtı.

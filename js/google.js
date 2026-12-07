@@ -1,7 +1,7 @@
 // Google hesabı (Gmail) — OAuth 2.0 (tarayıcı uygulamaları için Google'ın erişim belirteci akışı)
 // Belirteç yalnızca bu tarayıcıda saklanır; süresi dolunca (1 saat) tek tıkla yenilenir.
 export const DEFAULT_GOOGLE_CLIENT_ID = '';
-const SCOPES = 'openid email profile https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send';
+const SCOPES = 'openid email profile https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.settings.basic';
 const K_TOK = 'masa-ofis-g-token', K_CLIENT = 'masa-ofis-g-client', K_PENDING = 'masa-ofis-g-pending', K_CB = 'masa-ofis-g-cb';
 const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
 

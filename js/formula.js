@@ -157,6 +157,35 @@ const TR = {
   ÇOKETOPLA: 'SUMIFS', ÇOKEĞERSAY: 'COUNTIFS', ÇOKEĞERORTALAMA: 'AVERAGEIFS', EĞERHATA: 'IFERROR', EBOŞSA: 'ISBLANK', ESAYIYSA: 'ISNUMBER', EMETİNSE: 'ISTEXT',
 };
 FN.PRODUCT = (...a) => nums(a).reduce((s, n) => s * n, 1);
+// Türkiye'ye özel: KDV ve tutarı yazıyla (faturalar için)
+const rate = r => { const n = Number(r); return n > 1 ? n / 100 : n; };
+FN.VAT = (t, r = 20) => Number(t) * rate(r);
+FN.VATINCL = (t, r = 20) => Number(t) * (1 + rate(r));
+FN.VATEXCL = (t, r = 20) => Number(t) / (1 + rate(r));
+const ONES = ['', 'Bir', 'İki', 'Üç', 'Dört', 'Beş', 'Altı', 'Yedi', 'Sekiz', 'Dokuz'], TENS = ['', 'On', 'Yirmi', 'Otuz', 'Kırk', 'Elli', 'Altmış', 'Yetmiş', 'Seksen', 'Doksan'];
+const SCALES = ['', 'Bin', 'Milyon', 'Milyar', 'Trilyon'];
+function words(n) {
+  if (n === 0) return 'Sıfır';
+  const parts = []; let i = 0;
+  while (n > 0) {
+    const g = n % 1000; n = Math.floor(n / 1000);
+    if (g) {
+      const h = Math.floor(g / 100), t = Math.floor(g % 100 / 10), o = g % 10;
+      let w = (h ? (h > 1 ? ONES[h] : '') + 'Yüz' : '') + TENS[t] + ONES[o];
+      if (i === 1 && g === 1) w = '';
+      parts.unshift(w + SCALES[i]);
+    }
+    i++;
+  }
+  return parts.join('');
+}
+// YAZIYLA(1234,5) → "BinİkiYüzOtuzDörtTürkLirasıElliKuruş" yerine okunaklı biçim: "Bin İki Yüz Otuz Dört Türk Lirası Elli Kuruş"
+const spaced = s => s.replace(/([a-zçğıöşü])([A-ZÇĞİÖŞÜ])/g, '$1 $2');
+FN.SPELLTRY = (v, unit = 'Türk Lirası', sub = 'Kuruş') => {
+  const x = Math.round(Math.abs(Number(v)) * 100), tl = Math.floor(x / 100), kr = x % 100;
+  return (Number(v) < 0 ? 'Eksi ' : '') + spaced(words(tl)) + ' ' + unit + (kr ? ' ' + spaced(words(kr)) + ' ' + sub : '');
+};
+Object.assign(TR, { KDV: 'VAT', KDVLİ: 'VATINCL', KDVDAHİL: 'VATINCL', KDVSİZ: 'VATEXCL', KDVHARİÇ: 'VATEXCL', YAZIYLA: 'SPELLTRY' });
 FN.CONCATENATE = FN.CONCAT;
 export const FUNCTION_NAMES = [...Object.keys(FN), ...Object.keys(TR)].sort();
 export const toEnglishName = n => TR[n] || n;

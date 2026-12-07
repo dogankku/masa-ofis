@@ -8,8 +8,9 @@ const addr = r => ({ name: r?.emailAddress?.name || '', address: r?.emailAddress
 const toGraph = list => list.map(a => ({ emailAddress: { address: a } }));
 
 // ================= Outlook =================
-const OUT_FOLDERS = ['inbox', 'drafts', 'sentitems', 'archive', 'junkemail', 'deleteditems'];
-const OUT_ICON = { inbox: '📥', drafts: '📝', sentitems: '📤', archive: '🗄', junkemail: '⚠', deleteditems: '🗑' };
+const OUT_FOLDERS = ['inbox', 'drafts', 'outbox', 'sentitems', 'archive', 'junkemail', 'deleteditems'];
+const OUT_ICON = { inbox: '📥', drafts: '📝', outbox: '⏱', sentitems: '📤', archive: '🗄', junkemail: '⚠', deleteditems: '🗑' };
+const RSVP_PATH = { accept: 'accept', tentative: 'tentativelyAccept', decline: 'decline' };
 const SEL = '$select=id,subject,from,receivedDateTime,isRead,bodyPreview,hasAttachments,flag,conversationId&$top=40';
 const mapOutItem = m => ({ id: m.id, subject: m.subject || '', from: addr(m.from), date: m.receivedDateTime, isRead: m.isRead, preview: m.bodyPreview || '', hasAtt: m.hasAttachments, flagged: m.flag?.flagStatus === 'flagged' });
 
@@ -30,8 +31,16 @@ export const outlook = {
   },
   async get(id) {
     const m = await graph(`/me/messages/${id}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,isRead,flag,parentFolderId`, { headers: { Prefer: 'outlook.body-content-type="html"' } });
-    const atts = m.hasAttachments ? (await graph(`/me/messages/${id}/attachments?$select=id,name,size,contentType,isInline`)).value.filter(a => !a.isInline).map(a => ({ id: a.id, name: a.name, size: a.size })) : [];
-    return { id: m.id, subject: m.subject || '', from: addr(m.from), to: (m.toRecipients || []).map(addr), cc: (m.ccRecipients || []).map(addr), date: m.receivedDateTime, html: m.body?.contentType === 'html' ? m.body.content : null, text: m.body?.contentType !== 'html' ? m.body?.content : null, attachments: atts, isRead: m.isRead, flagged: m.flag?.flagStatus === 'flagged', folder: m.parentFolderId };
+    const atts = m.hasAttachments ? (await graph(`/me/messages/${id}/attachments?$select=id,name,size,contentType,isInline`)).value.filter(a => !a.isInline).map(a => ({ id: a.id, name: a.name, size: a.size, mime: a.contentType })) : [];
+    let invite = null;
+    if (/eventMessage/.test(m['@odata.type'] || '')) {
+      try {
+        const x = await graph(`/me/messages/${id}?$select=id&$expand=microsoft.graph.eventMessage/event($select=id,subject,start,end,isAllDay,location,organizer,responseStatus,isOrganizer)`, { headers: { Prefer: 'outlook.timezone="UTC"' } });
+        const e = x.event;
+        if (e) invite = { kind: 'graph', method: /Request/.test(m['@odata.type']) ? 'REQUEST' : /Cancel/.test(m['@odata.type']) ? 'CANCEL' : 'REPLY', eventId: e.id, title: e.subject, start: new Date(e.start.dateTime + 'Z'), end: new Date(e.end.dateTime + 'Z'), allDay: e.isAllDay, location: e.location?.displayName || '', organizer: addr(e.organizer), response: e.responseStatus?.response };
+      } catch {}
+    }
+    return { invite, id: m.id, subject: m.subject || '', from: addr(m.from), to: (m.toRecipients || []).map(addr), cc: (m.ccRecipients || []).map(addr), date: m.receivedDateTime, html: m.body?.contentType === 'html' ? m.body.content : null, text: m.body?.contentType !== 'html' ? m.body?.content : null, attachments: atts, isRead: m.isRead, flagged: m.flag?.flagStatus === 'flagged', folder: m.parentFolderId };
   },
   async attachment(id, attId) {
     const a = await graph(`/me/messages/${id}/attachments/${attId}`);
@@ -41,15 +50,31 @@ export const outlook = {
   flag: (id, v) => graph(`/me/messages/${id}`, { method: 'PATCH', body: { flag: { flagStatus: v ? 'flagged' : 'notFlagged' } } }),
   archive: id => graph(`/me/messages/${id}/move`, { method: 'POST', body: { destinationId: 'archive' } }),
   trash: id => graph(`/me/messages/${id}/move`, { method: 'POST', body: { destinationId: 'deleteditems' } }),
+  async rsvp(invite, action) { await graph(`/me/events/${invite.eventId}/${RSVP_PATH[action]}`, { method: 'POST', body: { sendResponse: true } }); },
+  // Gelen kutusu kuralları (sunucuda çalışır, uygulama kapalıyken de)
+  async rules() {
+    const r = await graph('/me/mailFolders/inbox/messageRules');
+    return r.value.map(x => ({ id: x.id, name: x.displayName, enabled: x.isEnabled, from: x.conditions?.senderContains?.[0] || x.conditions?.fromAddresses?.[0]?.emailAddress?.address || '', subject: x.conditions?.subjectContains?.[0] || '',
+      action: x.actions?.delete ? 'delete' : x.actions?.moveToFolder ? 'move' : x.actions?.markAsRead ? 'read' : x.actions?.markImportance ? 'important' : 'other', target: x.actions?.moveToFolder || '' }));
+  },
+  async addRule({ name, from, subject, action, target }) {
+    const conditions = {}; if (from) conditions.senderContains = [from]; if (subject) conditions.subjectContains = [subject];
+    const actions = { stopProcessingRules: action === 'move' || action === 'delete' };
+    if (action === 'move') actions.moveToFolder = target; if (action === 'read') actions.markAsRead = true; if (action === 'delete') actions.delete = true; if (action === 'important') actions.markImportance = 'high';
+    await graph('/me/mailFolders/inbox/messageRules', { method: 'POST', body: { displayName: name, sequence: 1 + Math.floor(Math.random() * 900), isEnabled: true, conditions, actions } });
+  },
+  deleteRule: id => graph(`/me/mailFolders/inbox/messageRules/${id}`, { method: 'DELETE' }),
+  nativeSchedule: true,
   maxAttach: 150 * MB,
-  async send({ mode, source, to, cc, subject, html, files, onProgress }) {
+  async send({ mode, source, to, cc, subject, html, files, onProgress, sendAt }) {
     let draft;
+    const later = sendAt ? { singleValueExtendedProperties: [{ id: 'SystemTime 0x3FEF', value: new Date(sendAt).toISOString() }] } : {};
     if (source) {
       const fn = { reply: 'createReply', replyAll: 'createReplyAll', forward: 'createForward' }[mode];
       draft = await graph(`/me/messages/${source.id}/${fn}`, { method: 'POST' });
       const quoted = (await graph(`/me/messages/${draft.id}?$select=body`, { headers: { Prefer: 'outlook.body-content-type="html"' } })).body.content;
-      await graph(`/me/messages/${draft.id}`, { method: 'PATCH', body: { subject, toRecipients: toGraph(to), ccRecipients: toGraph(cc), body: { contentType: 'HTML', content: html + quoted } } });
-    } else draft = await graph('/me/messages', { method: 'POST', body: { subject, toRecipients: toGraph(to), ccRecipients: toGraph(cc), body: { contentType: 'HTML', content: html } } });
+      await graph(`/me/messages/${draft.id}`, { method: 'PATCH', body: { subject, toRecipients: toGraph(to), ccRecipients: toGraph(cc), body: { contentType: 'HTML', content: html + quoted }, ...later } });
+    } else draft = await graph('/me/messages', { method: 'POST', body: { subject, toRecipients: toGraph(to), ccRecipients: toGraph(cc), body: { contentType: 'HTML', content: html }, ...later } });
     for (const f of files) {
       if (f.size <= 3 * MB) {
         const bytes = new Uint8Array(await f.arrayBuffer()); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -106,21 +131,35 @@ export const gmail = {
   },
   async get(id) {
     const m = await gapi(`/messages/${id}?format=full`);
-    let html = null, text = null; const atts = [];
+    let html = null, text = null, ics = null; const atts = [];
     const walk = part => {
+      if (part.mimeType === 'text/calendar' && !ics) { if (part.body?.data) ics = utf8(b64urlDecode(part.body.data)); else if (part.body?.attachmentId) ics = { att: part.body.attachmentId }; }
       if (part.filename && part.body?.attachmentId) atts.push({ id: part.body.attachmentId, name: part.filename, size: part.body.size, mime: part.mimeType });
       else if (part.mimeType === 'text/html' && part.body?.data && !html) html = utf8(b64urlDecode(part.body.data));
       else if (part.mimeType === 'text/plain' && part.body?.data && !text) text = utf8(b64urlDecode(part.body.data));
       (part.parts || []).forEach(walk);
     };
     walk(m.payload);
-    return { id: m.id, threadId: m.threadId, messageId: hdr(m, 'Message-ID') || hdr(m, 'Message-Id'), references: hdr(m, 'References'), subject: decodeHeader(hdr(m, 'Subject')), from: parseAddr(decodeHeader(hdr(m, 'From'))), to: parseList(decodeHeader(hdr(m, 'To'))), cc: parseList(decodeHeader(hdr(m, 'Cc'))), date: new Date(+m.internalDate).toISOString(), html, text, attachments: atts, isRead: !m.labelIds?.includes('UNREAD'), flagged: !!m.labelIds?.includes('STARRED') };
+    return { ics, id: m.id, threadId: m.threadId, messageId: hdr(m, 'Message-ID') || hdr(m, 'Message-Id'), references: hdr(m, 'References'), subject: decodeHeader(hdr(m, 'Subject')), from: parseAddr(decodeHeader(hdr(m, 'From'))), to: parseList(decodeHeader(hdr(m, 'To'))), cc: parseList(decodeHeader(hdr(m, 'Cc'))), date: new Date(+m.internalDate).toISOString(), html, text, attachments: atts, isRead: !m.labelIds?.includes('UNREAD'), flagged: !!m.labelIds?.includes('STARRED') };
   },
   async attachment(id, attId) { const a = await gapi(`/messages/${id}/attachments/${attId}`); return new Blob([b64urlDecode(a.data)]); },
   markRead: (id, v) => gapi(`/messages/${id}/modify`, { method: 'POST', body: v ? { removeLabelIds: ['UNREAD'] } : { addLabelIds: ['UNREAD'] } }),
   flag: (id, v) => gapi(`/messages/${id}/modify`, { method: 'POST', body: v ? { addLabelIds: ['STARRED'] } : { removeLabelIds: ['STARRED'] } }),
   archive: id => gapi(`/messages/${id}/modify`, { method: 'POST', body: { removeLabelIds: ['INBOX'] } }),
   trash: id => gapi(`/messages/${id}/trash`, { method: 'POST' }),
+  async rules() {
+    const r = await gapi('/settings/filters');
+    return (r.filter || []).map(f => { const a = f.action || {}, add = a.addLabelIds || [], rm = a.removeLabelIds || [];
+      const action = add.includes('TRASH') ? 'delete' : rm.includes('INBOX') && add.length ? 'move' : rm.includes('UNREAD') ? 'read' : add.includes('IMPORTANT') || add.includes('STARRED') ? 'important' : 'other';
+      return { id: f.id, name: [f.criteria?.from && 'Kimden: ' + f.criteria.from, f.criteria?.subject && 'Konu: ' + f.criteria.subject].filter(Boolean).join(' · ') || 'Filtre', enabled: true, from: f.criteria?.from || '', subject: f.criteria?.subject || '', action, target: add.find(l => !['TRASH', 'IMPORTANT', 'STARRED'].includes(l)) || '' }; });
+  },
+  async addRule({ from, subject, action, target }) {
+    const criteria = {}; if (from) criteria.from = from; if (subject) criteria.subject = subject;
+    const act = { move: { addLabelIds: [target], removeLabelIds: ['INBOX'] }, read: { removeLabelIds: ['UNREAD'] }, delete: { addLabelIds: ['TRASH'] }, important: { addLabelIds: ['IMPORTANT', 'STARRED'] } }[action];
+    await gapi('/settings/filters', { method: 'POST', body: { criteria, action: act } });
+  },
+  deleteRule: id => gapi(`/settings/filters/${id}`, { method: 'DELETE' }),
+  nativeSchedule: false,
   maxAttach: 35 * MB,
   async send({ mode, source, to, cc, subject, html, files, onProgress }) {
     const from = await gEmail();

@@ -24,6 +24,8 @@
       <a href="#takvim" data-view="calendar" style="--c:var(--c-cal)" title="Takvim"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Takvim</span></a>
       <a href="#kisiler" data-view="people" style="--c:var(--c-people)" title="Kişiler"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 20c0-3-2-5-5-5"/></svg><span>Kişiler</span></a>
       <a href="#notlar" data-view="notes" style="--c:var(--c-notes)" title="Not Defteri"><svg viewBox="0 0 24 24"><path d="M5 3h12a2 2 0 0 1 2 2v16l-4-3-4 3-4-3-4 3V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h4"/></svg><span>Notlar</span></a>
+      <a href="#gorevler" data-view="tasks" style="--c:var(--c-task)" title="Görevler"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.2"/><path d="m4.9 7 .8.8 1.4-1.6M11 7h9M11 12h9M11 17h9"/><circle cx="6" cy="12" r="2.2"/><circle cx="6" cy="17" r="2.2"/></svg><span>Görevler</span><b class="badge" id="taskBadge" hidden></b></a>
+      <a href="#yapiskan" data-view="sticky" style="--c:var(--c-sticky)" title="Yapışkan notlar"><svg viewBox="0 0 24 24"><path d="M4 4h16v11l-5 5H4z"/><path d="M15 20v-5h5"/></svg><span>Yapışkan</span></a>
       <hr>
       <a href="#belgeler" data-view="files" data-type="doc" style="--c:var(--c-doc)" title="Belgeler"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg><span>Belgeler</span></a>
       <a href="#tablolar" data-view="files" data-type="sheet" style="--c:var(--c-sheet)" title="Tablolar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><span>Tablolar</span></a>
@@ -55,8 +57,9 @@
           <button class="create" data-new="doc" style="--c:var(--c-doc)"><span class="glyph">Aa</span><b>Belge</b><small>Yaz, biçimlendir, Word'e aktar</small></button>
           <button class="create" data-new="sheet" style="--c:var(--c-sheet)"><span class="glyph">Σ</span><b>Tablo</b><small>Formüller, grafikler, Excel</small></button>
           <button class="create" data-new="slides" style="--c:var(--c-slides)"><span class="glyph">▶</span><b>Sunum</b><small>Slaytlar, temalar, PowerPoint</small></button>
-          <button class="create" data-act="compose" style="--c:var(--c-mail)"><span class="glyph">@</span><b>E-posta</b><small>Outlook hesabınla gönder</small></button>
+          <button class="create" data-act="compose" style="--c:var(--c-mail)"><span class="glyph">@</span><b>E-posta</b><small>Outlook ya da Gmail ile gönder</small></button>
           <button class="create" data-act="meeting" style="--c:var(--c-notes)"><span class="glyph">●</span><b>Toplantı</b><small>Dinle, yazıya dök, özetle</small></button>
+          <button class="create" data-act="tpl" style="--c:var(--c-home)"><span class="glyph">❖</span><b>Şablondan</b><small>Dilekçe, fatura, CV, bütçe…</small></button>
         </div>
         <div class="widgets">
           <article class="card widget" id="wMail" style="--c:var(--c-mail)">
@@ -66,8 +69,12 @@
           <article class="card widget" id="wCal" style="--c:var(--c-cal)">
             <header><h3>Bugün</h3><a href="#takvim" class="more">Takvim →</a></header>
             <div class="wbody"></div>
+            <div class="wbody wtasks" id="wTasks"></div>
           </article>
         </div>
+        <div class="section-head"><h2>Yapışkan notlar</h2><a href="#yapiskan" class="more">Panoya git →</a></div>
+        <div id="skStrip" class="sk-strip"></div>
+        <div id="sharedBox" hidden><div class="section-head"><h2>Benimle paylaşılanlar</h2></div><div id="sharedRow" class="shared-row"></div></div>
         <div class="section-head"><h2>Son dosyalar</h2>
           <div class="filters">
             <button class="chip active" data-filter="all">Tümü</button>
@@ -84,7 +91,7 @@
     <section id="files" class="view" hidden>
       <div class="dash">
         <div class="hello"><p class="eyebrow" id="filesCount"></p><h1 id="filesTitle">Belgeler</h1></div>
-        <div class="files-tools"><input id="filesSearch" type="search" placeholder="Bu listede ara…"><button class="btn grad" id="filesNew">+ Yeni</button></div>
+        <div class="files-tools"><input id="filesSearch" type="search" placeholder="Bu listede ara…"><button class="btn" id="filesTpl">❖ Şablondan</button><button class="btn grad" id="filesNew">+ Yeni</button></div>
         <div id="filesGrid" class="file-grid"></div>
       </div>
     </section>
@@ -95,6 +102,8 @@
     <section id="notes" class="view" hidden></section>
     <section id="pdf" class="view" hidden></section>
     <section id="messages" class="view" hidden></section>
+    <section id="tasks" class="view" hidden></section>
+    <section id="sticky" class="view" hidden></section>
 
     <!-- Düzenleyici -->
     <section id="editor" class="view" hidden>

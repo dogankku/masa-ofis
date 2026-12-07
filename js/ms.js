@@ -7,7 +7,7 @@ export const DEFAULT_CLIENT_ID = '';
 
 const AUTH = 'https://login.microsoftonline.com/common/oauth2/v2.0';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-const SCOPES = 'openid profile email offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite';
+const SCOPES = 'openid profile email offline_access User.Read Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite Calendars.ReadWrite Contacts.ReadWrite';
 const K_TOKENS = 'masa-ofis-ms-tokens', K_CLIENT = 'masa-ofis-ms-client', K_PENDING = 'masa-ofis-ms-pending', K_CB = 'masa-ofis-ms-cb';
 
 const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
