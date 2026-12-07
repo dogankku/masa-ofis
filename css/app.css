@@ -540,6 +540,20 @@ form.evform .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .nbody .tr-line time{cursor:pointer}.nbody .tr-line time:hover{color:var(--c-notes)}
 
 /* PDF */
+@font-face{font-family:MasaSans;src:url(../vendor/fonts/NotoSans-Regular.ttf);font-weight:400}
+@font-face{font-family:MasaSans;src:url(../vendor/fonts/NotoSans-Bold.ttf);font-weight:700}
+@font-face{font-family:MasaSerif;src:url(../vendor/fonts/NotoSerif-Regular.ttf);font-weight:400}
+@font-face{font-family:MasaSerif;src:url(../vendor/fonts/NotoSerif-Bold.ttf);font-weight:700}
+.tblock{position:absolute;border-radius:2px;cursor:pointer;transition:background .12s,box-shadow .12s}
+.tblock.edittext{box-shadow:inset 0 0 0 1px rgba(91,140,255,.35)}
+.tblock.edittext:hover{background:rgba(91,140,255,.18);box-shadow:inset 0 0 0 1.5px #5b8cff}
+.tblock.deltext{box-shadow:inset 0 0 0 1px rgba(248,113,113,.3)}
+.tblock.deltext:hover{background:rgba(248,113,113,.28);box-shadow:inset 0 0 0 1.5px #f87171}
+.ann.edit{white-space:pre;overflow:visible;padding:0 1px;outline:none}
+.ann.edit.removed{box-shadow:inset 0 0 0 1px rgba(248,113,113,.0)}
+.pdf-view[data-tool=deltext] .ann.edit.removed{box-shadow:inset 0 0 0 1px rgba(248,113,113,.6)}
+.pdf-view[data-tool=edittext] .ann.edit{cursor:text;box-shadow:0 0 0 1px rgba(91,140,255,.5)}
+.pdf-view[data-tool=deltext] .ov{cursor:crosshair}
 .pdf-actions label.create{cursor:pointer}
 .drop{margin:0 0 30px;padding:26px;border:1.5px dashed var(--line-2);border-radius:var(--r-lg);text-align:center;color:var(--muted);transition:all .2s}
 .drop.on{border-color:var(--c-pdf);background:color-mix(in srgb,var(--c-pdf) 10%,transparent);color:var(--ink)}

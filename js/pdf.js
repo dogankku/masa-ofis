@@ -1,6 +1,6 @@
 // PDF modülü — aç, görüntüle, üzerine yaz/çiz/imzala, sayfaları düzenle, birleştir, form doldur, oluştur
 // Kütüphaneler uygulamayla birlikte gelir (vendor/), internet gerekmez. Türkçe karakterler için Noto Sans gömülür.
-import { loadScript, blobs, uid, esc, toast, download, readAsDataURL, store } from './store.js';
+import { loadScript, blobs, uid, esc, toast, download, readAsDataURL, store, LIBS } from './store.js';
 import { modal, confirmBox, popup } from './ui.js';
 
 const BASE = new URL('../', import.meta.url).href;
@@ -13,11 +13,16 @@ async function libs() {
   })().catch(e => { libsReady = null; throw e; });
   return libsReady;
 }
-let fontBytes;
+const fontCache = {};
+const fontFile = n => fontCache[n] ??= fetch(BASE + `vendor/fonts/${n}.ttf`).then(r => r.arrayBuffer());
+// Yazı tipleri ihtiyaç duyuldukça gömülür (Türkçe karakterli Noto Sans / Noto Serif)
 async function fonts(doc) {
-  fontBytes ??= await Promise.all(['NotoSans-Regular', 'NotoSans-Bold'].map(n => fetch(BASE + `vendor/fonts/${n}.ttf`).then(r => r.arrayBuffer())));
   doc.registerFontkit(window.fontkit);
-  return { reg: await doc.embedFont(fontBytes[0], { subset: false }), bold: await doc.embedFont(fontBytes[1], { subset: false }) };
+  const embedded = {};
+  const get = async n => embedded[n] ??= await doc.embedFont(await fontFile(n), { subset: false });
+  const f = { reg: await get('NotoSans-Regular'), bold: await get('NotoSans-Bold') };
+  f.pick = async (serif, bold) => serif ? get(bold ? 'NotoSerif-Bold' : 'NotoSerif-Regular') : (bold ? f.bold : f.reg);
+  return f;
 }
 const hexRgb = h => { const n = parseInt(h.slice(1), 16); return window.PDFLib.rgb((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255); };
 
@@ -46,6 +51,7 @@ function renderLanding(root) {
         <button class="create" style="--c:var(--c-sheet)" data-a="blank"><span class="glyph">＋</span><b>Yeni PDF oluştur</b><small>Boş sayfalarla başla ya da metin yaz</small></button>
         <label class="create" style="--c:var(--c-slides)"><span class="glyph">🖼</span><b>Resimlerden PDF</b><small>Fotoğraf ve taramaları PDF yap</small><input type="file" accept="image/*" multiple hidden data-a="images"></label>
         <button class="create" style="--c:var(--c-notes)" data-a="fromdoc"><span class="glyph">B</span><b>Belgeden PDF</b><small>Masa Ofis belgeni PDF'e çevir</small></button>
+        <label class="create" style="--c:var(--c-mail)"><span class="glyph">🔎</span><b>Resimden yazıya (OCR)</b><small>Fotoğraf ya da taramadaki Türkçe yazıyı belgeye çevir</small><input type="file" accept="image/*" multiple hidden data-a="ocrimg"></label>
       </div>
       <div class="drop" id="pdfDrop">PDF dosyasını buraya sürükle-bırak</div>
       <div class="section-head"><h2>Son PDF çalışmaları</h2></div>
@@ -56,6 +62,7 @@ function renderLanding(root) {
     try {
       await libs();
       if (i.dataset.a === 'images') return openWork(root, await pdfFromImages(files), 'Resimler');
+      if (i.dataset.a === 'ocrimg') { const html = await ocrImageFiles(files); if (html.replace(/<[^>]+>/g, '').trim()) ctxApp.createDoc?.(files[0].name.replace(/\.[^.]+$/, '') + ' (metin)', html); else toast('Resimde okunabilir yazı bulunamadı'); return; }
       openWork(root, null, files[0].name.replace(/\.pdf$/i, ''), files);
     } catch (err) { console.error(err); toast('PDF açılamadı: ' + err.message); }
   });
@@ -209,7 +216,7 @@ const changed = () => { clearTimeout(saveT); saveT = setTimeout(saveWork, 600); 
 const snapshot = () => { W.undo.push(JSON.stringify({ pages: W.work.pages, anns: W.work.anns })); if (W.undo.length > 60) W.undo.shift(); };
 const undo = () => { const s = W.undo.pop(); if (!s) return; Object.assign(W.work, JSON.parse(s)); W.sel = null; renderPages(); renderThumbs(); changed(); };
 
-const TOOLS = [['select', '↖', 'Seç / taşı'], ['text', 'T', 'Metin ekle'], ['highlight', '🖍', 'Vurgula'], ['draw', '✎', 'Kalemle çiz'], ['rect', '▭', 'Dikdörtgen'], ['whiteout', '⬜', 'Beyazla kapat (sansür)'], ['sign', '✍', 'İmza'], ['image', '🖼', 'Resim']];
+const TOOLS = [['select', '↖', 'Seç / taşı'], ['edittext', '✏', 'Düzenle: PDF metnini değiştir'], ['deltext', '⌫', 'Sil: PDF metnini kaldır'], ['text', 'T', 'Metin ekle'], ['highlight', '🖍', 'Vurgula'], ['draw', '✎', 'Kalemle çiz'], ['rect', '▭', 'Dikdörtgen'], ['whiteout', '⬜', 'Beyazla kapat (sansür)'], ['sign', '✍', 'İmza'], ['image', '🖼', 'Resim']];
 
 function renderEditor() {
   const root = W.root;
@@ -241,6 +248,8 @@ function renderEditor() {
       { label: '⊕ Başka PDF ekle (birleştir)', run: appendPdf },
       { label: '☰ Form alanlarını doldur', run: showForm },
       { label: '⇩ Metni çıkar → Masa belgesi', run: extractText },
+      { label: '🔎 Taranmış sayfaları düzenlenebilir yap (OCR)', run: ocrMakeEditable },
+      { label: '🔎 Taranmış PDF\'ten yazıya (OCR) → belge', run: ocrToDoc },
       { label: '⎘ Sayfaları resim olarak indir (PNG)', run: pagesToPng },
       '-',
       { label: '🔍 Yakınlaştır', run: () => zoomBy(0.15) }, { label: '🔎 Uzaklaştır', run: () => zoomBy(-0.15) },
@@ -269,6 +278,120 @@ function setTool(t) {
   W.root.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   W.root.querySelector('#pView').dataset.tool = t;
   drawAnns();
+  if (t === 'edittext' || t === 'deltext') { loadAllBlocks(); toast(t === 'edittext' ? 'Değiştirmek istediğin yazıya tıkla' : 'Silmek istediğin yazıya tıkla · alan seçmek için sürükle'); }
+}
+
+// ----- PDF içindeki metin satırları (pdf.js ile, görünen koordinatlarda, ölçek 1 = PDF puntosu) -----
+const blockCache = new Map();
+async function textBlocks(p) {
+  if (p.src === 'blank') return [];
+  const key = p.src + ':' + p.index + ':' + p.rot;
+  if (blockCache.has(key)) return blockCache.get(key);
+  const pg = await (await loadPdfjs(p.src)).getPage(p.index + 1);
+  const vp = pg.getViewport({ scale: 1, rotation: (pg.rotate + p.rot) % 360 });
+  const tc = await pg.getTextContent();
+  try { await pg.getOperatorList(); } catch {} // yazı tipi bilgileri (kalın / serif) için
+  const items = [];
+  for (const it of tc.items) {
+    if (!it.str || !it.str.trim() && !it.width) continue;
+    const t = window.pdfjsLib.Util.transform(vp.transform, it.transform);
+    const size = Math.hypot(t[2], t[3]); if (size < 2) continue;
+    let fontObj = null; try { fontObj = pg.commonObjs.get(it.fontName); } catch {}
+    const fname = (fontObj?.name || '') + ' ' + (tc.styles[it.fontName]?.fontFamily || '');
+    const vertical = Math.abs(t[1]) > Math.abs(t[0]);
+    if (vertical) continue; // dikey yazılar şimdilik desteklenmiyor
+    items.push({ x: t[4], y: t[5] - size * .86, w: it.width * Math.hypot(vp.transform[0], vp.transform[1]), h: size * 1.12, size, str: it.str, bold: /bold|black|heavy|semibold/i.test(fname) || fontObj?.bold, serif: /serif|times|georgia|garamond|cambria|roman/i.test(fname) && !/sans/i.test(fname) });
+  }
+  // Aynı satırdaki yakın parçaları birleştir
+  items.sort((a, b) => a.y - b.y || a.x - b.x);
+  const blocks = [];
+  for (const it of items) {
+    const last = blocks.at(-1);
+    if (last && Math.abs(last.y - it.y) < it.size * .35 && it.x - (last.x + last.w) < it.size * 1.2 && it.x >= last.x + last.w - it.size * .5 && Math.abs(last.size - it.size) < 1.5) {
+      const gap = it.x - (last.x + last.w);
+      last.str += (gap > it.size * .18 && !last.str.endsWith(' ') && !it.str.startsWith(' ') ? ' ' : '') + it.str;
+      last.w = it.x + it.w - last.x; last.h = Math.max(last.h, it.h); last.bold ||= it.bold;
+    } else blocks.push({ ...it });
+  }
+  const out = blocks.filter(b => b.str.trim()).map((b, i) => ({ ...b, i, str: b.str.replace(/\s+/g, ' ').trim() }));
+  blockCache.set(key, out);
+  return out;
+}
+// ----- OCR: taranmış sayfalardan Türkçe metin tanıma (Tesseract, yerel) -----
+let ocrWorker = null;
+async function ocr() {
+  if (ocrWorker) return ocrWorker;
+  await loadScript(LIBS.tesseract);
+  ocrWorker = await window.Tesseract.createWorker('tur', 1, {
+    workerPath: LIBS.vendor + 'tesseract/worker.min.js', corePath: LIBS.vendor + 'tesseract/', langPath: LIBS.vendor + 'tessdata', gzip: true,
+    logger: m => { if (m.status === 'recognizing text') progress(`Metin tanınıyor… %${Math.round(m.progress * 100)}`); },
+  });
+  return ocrWorker;
+}
+let progEl;
+function progress(t) { if (!progEl) { progEl = document.createElement('div'); progEl.className = 'toast show'; document.body.appendChild(progEl); } progEl.textContent = t; if (!t) { progEl.remove(); progEl = null; } }
+async function ocrPage(p) {
+  const cv = document.createElement('canvas'); await renderPageCanvas(p, cv, 2.2 / devicePixelRatio);
+  const w = await ocr();
+  const { data } = await w.recognize(cv, {}, { blocks: true, text: true });
+  const k = cv.width / dispSize(p)[0];
+  const lines = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(pa => pa.lines));
+  return { text: data.text, lines: lines.filter(l => l.text.trim() && l.confidence > 30).map((l, i) => ({ i, x: l.bbox.x0 / k, y: l.bbox.y0 / k, w: (l.bbox.x1 - l.bbox.x0) / k, h: (l.bbox.y1 - l.bbox.y0) / k, size: (l.bbox.y1 - l.bbox.y0) / k * .78, str: l.text.replace(/\s+/g, ' ').trim(), bold: false, serif: false })) };
+}
+// Taranmış sayfaları düzenlenebilir yap: tanınan satırlar "Metni düzenle / sil" araçlarında görünür
+async function ocrMakeEditable() {
+  const targets = [];
+  for (const p of W.work.pages) { if (p.src === 'blank') continue; const b = await textBlocks(p).catch(() => []); if (!b.length) targets.push(p); }
+  if (!targets.length) { toast('Tüm sayfalarda zaten seçilebilir metin var'); return; }
+  try {
+    for (const [n, p] of targets.entries()) { progress(`Sayfa ${n + 1}/${targets.length} tanınıyor…`); const r = await ocrPage(p); blockCache.set(p.src + ':' + p.index + ':' + p.rot, r.lines); }
+    progress(''); toast(`${targets.length} taranmış sayfa düzenlenebilir hâle geldi`); setTool('edittext');
+  } catch (e) { progress(''); console.error(e); toast('Metin tanıma başarısız: ' + e.message); }
+}
+async function ocrToDoc() {
+  try {
+    const parts = [];
+    for (const [n, p] of W.work.pages.entries()) {
+      if (p.src === 'blank') continue;
+      progress(`Sayfa ${n + 1}/${W.work.pages.length}…`);
+      const own = await textBlocks(p).catch(() => []);
+      const text = own.length ? own.map(b => b.str).join('\n') : (await ocrPage(p)).text;
+      parts.push(text.split(/\n{2,}/).map(par => `<p>${esc(par.replace(/\n/g, ' ').trim())}</p>`).join(''));
+    }
+    progress('');
+    if (ctxApp.createDoc) { ctxApp.createDoc(W.work.name + ' (metin)', parts.join('<div class="pb" contenteditable="false"></div>')); toast('Metin yeni bir belgeye aktarıldı'); }
+  } catch (e) { progress(''); toast('Metin tanıma başarısız: ' + e.message); }
+}
+export async function ocrImageFiles(files) {
+  const parts = [];
+  try {
+    const w = await ocr();
+    for (const [i, f] of files.entries()) { progress(`Resim ${i + 1}/${files.length} tanınıyor…`); const { data } = await w.recognize(f); parts.push(data.text.split(/\n{2,}/).map(par => `<p>${esc(par.replace(/\n/g, ' ').trim())}</p>`).join('')); }
+  } finally { progress(''); }
+  return parts.join('<div class="pb" contenteditable="false"></div>');
+}
+
+async function loadAllBlocks() {
+  for (const p of W.work.pages) { await textBlocks(p).catch(() => []); }
+  drawAnns();
+}
+// Taranan sayfadan renk örnekle: metin rengi (en koyu) ve arka plan (kenarların ortancası)
+function sampleColors(p, b) {
+  const cv = W.root.querySelector(`.pdfpage[data-p="${p.id}"] canvas`); if (!cv) return { fg: '#111111', bg: '#ffffff' };
+  const k = cv.width / dispSize(p)[0], g = cv.getContext('2d', { willReadFrequently: true });
+  const x = Math.max(0, Math.floor(b.x * k) - 2), y = Math.max(0, Math.floor(b.y * k) - 2), w = Math.min(cv.width - x, Math.ceil(b.w * k) + 4), h = Math.min(cv.height - y, Math.ceil(b.h * k) + 4);
+  if (w < 2 || h < 2) return { fg: '#111111', bg: '#ffffff' };
+  const d = g.getImageData(x, y, w, h).data;
+  const px = i => [d[i], d[i + 1], d[i + 2]], lum = c => .299 * c[0] + .587 * c[1] + .114 * c[2];
+  const border = [];
+  for (let xx = 0; xx < w; xx++) { border.push(px((xx) * 4), px(((h - 1) * w + xx) * 4)); }
+  for (let yy = 0; yy < h; yy++) { border.push(px((yy * w) * 4), px((yy * w + w - 1) * 4)); }
+  border.sort((a, b2) => lum(a) - lum(b2));
+  const bg = border[Math.floor(border.length / 2)];
+  let fg = bg, best = -1;
+  for (let i = 0; i < d.length; i += 4) { const c = px(i); const diff = Math.abs(lum(c) - lum(bg)); if (diff > best) { best = diff; fg = c; } }
+  const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+  return { fg: hex(fg), bg: hex(bg) };
 }
 function zoomBy(d) { W.zoom = Math.max(.4, Math.min(3, W.zoom + d)); renderPages(); }
 
@@ -315,12 +438,36 @@ function drawAnns() {
       const st = `left:${a.x * s}px;top:${a.y * s}px;width:${a.w * s}px;height:${a.h * s}px`;
       const sel = W.sel === a.id ? ' sel' : '';
       if (a.type === 'text') return `<div class="ann text${sel}" data-a="${a.id}" style="${st};font-size:${a.size * s}px;color:${a.color};font-weight:${a.bold ? 700 : 400}">${esc(a.text).replace(/\n/g, '<br>')}<i class="h"></i></div>`;
+      if (a.type === 'edit') return `<div class="ann edit${sel}${a.text ? '' : ' removed'}" data-a="${a.id}" title="${esc('Orijinal: ' + a.orig)}" style="${st};background:${a.bg};color:${a.color};font-size:${a.size * s}px;line-height:${a.h * s}px;font-family:${a.serif ? 'MasaSerif' : 'MasaSans'},sans-serif;font-weight:${a.bold ? 700 : 400}">${esc(a.text)}</div>`;
       if (a.type === 'draw') return `<svg class="ann draw${sel}" data-a="${a.id}" style="${st}" viewBox="0 0 ${a.w} ${a.h}" preserveAspectRatio="none"><polyline points="${a.points.map(([x, y]) => `${x - a.x},${y - a.y}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${a.stroke || 2}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
       if (a.type === 'image') return `<div class="ann img${sel}" data-a="${a.id}" style="${st}"><img src="${a.src}" alt=""><i class="h"></i></div>`;
-      const bg = a.type === 'highlight' ? `${a.color}59` : a.type === 'whiteout' ? '#fff' : 'transparent';
+      const bg = a.type === 'highlight' ? `${a.color}59` : a.type === 'whiteout' ? (a.fill || '#fff') : 'transparent';
       return `<div class="ann box ${a.type}${sel}" data-a="${a.id}" style="${st};background:${bg};${a.type === 'rect' ? `border:${Math.max(1, 2 * s)}px solid ${a.color}` : ''}"><i class="h"></i></div>`;
     }).join('');
+    if ((W.tool === 'edittext' || W.tool === 'deltext') && p.src !== 'blank') {
+      const key = p.src + ':' + p.index + ':' + p.rot, blocks = blockCache.get(key);
+      const used = new Set(W.work.anns.filter(a => a.page === p.id && a.type === 'edit').map(a => a.bi));
+      if (blocks) ov.insertAdjacentHTML('afterbegin', blocks.filter(b => !used.has(b.i)).map(b => `<div class="tblock ${W.tool}" data-b="${b.i}" title="${W.tool === 'edittext' ? 'Değiştirmek için tıkla' : 'Silmek için tıkla'}" style="left:${b.x * s - 1}px;top:${b.y * s - 1}px;width:${b.w * s + 2}px;height:${b.h * s + 2}px"></div>`).join(''));
+      else if (!blocks?.length) ov.insertAdjacentHTML('afterbegin', '');
+    }
   }
+}
+async function editBlock(p, bi, remove) {
+  const b = blockCache.get(p.src + ':' + p.index + ':' + p.rot)?.[bi]; if (!b) return;
+  const col = sampleColors(p, b);
+  snapshot();
+  const pad = Math.max(1, b.size * .12);
+  const a = { id: uid(), page: p.id, type: 'edit', bi, x: b.x - pad, y: b.y - pad * .5, w: b.w + pad * 2, h: b.h + pad, size: b.size, orig: b.str, text: remove ? '' : b.str, color: col.fg, bg: col.bg, bold: !!b.bold, serif: !!b.serif };
+  W.work.anns.push(a); W.sel = a.id; drawAnns(); changed();
+  if (!remove) editEdit(a);
+  else toast('Silindi · geri almak için Ctrl+Z');
+}
+function editEdit(a) {
+  const node = W.root.querySelector(`.ann[data-a="${a.id}"]`); if (!node) return;
+  node.classList.add('editing'); node.contentEditable = 'plaintext-only'; node.focus();
+  const r = document.createRange(); r.selectNodeContents(node); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  node.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); node.blur(); } e.stopPropagation(); };
+  node.onblur = () => { a.text = node.innerText.replace(/\n/g, ' ').trim(); node.onblur = null; setTimeout(() => { drawAnns(); changed(); }, 0); };
 }
 function bindOverlay(ov, p) {
   let act = null;
@@ -329,6 +476,16 @@ function bindOverlay(ov, p) {
     const color = W.root.querySelector('#pColor').value, size = +W.root.querySelector('#pSize').value;
     const [x, y] = pt(e);
     const hit = e.target.closest('.ann');
+    const tb = e.target.closest('.tblock');
+    if (tb && (W.tool === 'edittext' || W.tool === 'deltext')) { e.preventDefault(); editBlock(p, +tb.dataset.b, W.tool === 'deltext'); return; }
+    if (W.tool === 'edittext' && hit?.classList.contains('edit')) { if (!hit.classList.contains('editing')) { e.preventDefault(); W.sel = hit.dataset.a; drawAnns(); editEdit(W.work.anns.find(z => z.id === hit.dataset.a)); } return; }
+    if (W.tool === 'edittext') return;
+    if (W.tool === 'deltext') { // boş alanda sürükle: bölgeyi temizle
+      e.preventDefault(); snapshot();
+      const col = sampleColors(p, { x, y, w: 1, h: 1 });
+      const a = { id: uid(), page: p.id, type: 'whiteout', x, y, w: 1, h: 1, color: col.bg, fill: col.bg };
+      W.work.anns.push(a); act = { mode: 'create', a, x, y }; ov.setPointerCapture(e.pointerId); return;
+    }
     if (W.tool === 'select') {
       if (!hit) { W.sel = null; drawAnns(); return; }
       const a = W.work.anns.find(z => z.id === hit.dataset.a); W.sel = a.id; drawAnns();
@@ -361,7 +518,10 @@ function bindOverlay(ov, p) {
     if (act.mode === 'create' && a.type !== 'draw' && (a.w < 4 || a.h < 4)) W.work.anns = W.work.anns.filter(z => z !== a);
     act = null; drawAnns(); changed();
   };
-  ov.ondblclick = e => { const hit = e.target.closest('.ann.text'); if (hit) editText(W.work.anns.find(z => z.id === hit.dataset.a)); };
+  ov.ondblclick = e => {
+    const hit = e.target.closest('.ann.text'); if (hit) return editText(W.work.anns.find(z => z.id === hit.dataset.a));
+    const ed = e.target.closest('.ann.edit'); if (ed) editEdit(W.work.anns.find(z => z.id === ed.dataset.a));
+  };
 }
 function editText(a) {
   const node = W.root.querySelector(`.ann[data-a="${a.id}"]`); if (!node) return;
@@ -481,7 +641,7 @@ async function extractText() {
     parts.push(lines.filter(Boolean).map(l => `<p>${esc(l)}</p>`).join(''));
   }
   const html = parts.filter(Boolean).join('<div class="pb" contenteditable="false"></div>');
-  if (!html) { toast('Metin bulunamadı (taranmış PDF olabilir)'); return; }
+  if (!html) { toast('Seçilebilir metin yok, taranmış sayfalar tanınıyor…'); return ocrToDoc(); }
   if (ctxApp.createDoc) { ctxApp.createDoc(W.work.name, html); toast('Metin yeni bir belgeye aktarıldı'); }
 }
 async function pagesToPng() {
@@ -494,6 +654,13 @@ async function pagesToPng() {
 
 // ----- Dışa aktarma -----
 async function exportPdf() {
+  const hides = W.work.anns.filter(a => a.type === 'edit' || a.type === 'whiteout');
+  let secure = false;
+  if (hides.length) {
+    const v = await modal('PDF\'i kaydet', [{ name: 'm', label: 'Değiştirilen ve silinen yazılar', type: 'select', options: [['secure', 'Kalıcı olarak kaldır (önerilen)'], ['cover', 'Yalnızca üstünü kapat (sayfa metni seçilebilir kalır)']] }], { ok: 'İndir', text: `${hides.length} yerde yazı değiştirildi ya da silindi. “Kalıcı olarak kaldır” seçilirse bu sayfalar yüksek çözünürlüklü görüntüye dönüştürülür; eski bilgi dosyada hiç kalmaz. “Üstünü kapat” seçilirse sayfa düzenlenebilir kalır ama eski yazı kopyalanarak hâlâ okunabilir.` });
+    if (!v) return;
+    secure = v.m === 'secure';
+  }
   const btn = W.root.querySelector('[data-x=save]'); btn.disabled = true; btn.textContent = 'Hazırlanıyor…';
   try {
     const { PDFDocument, degrees, rgb } = window.PDFLib;
@@ -511,12 +678,24 @@ async function exportPdf() {
       srcDocs[sid] = d;
     }
     for (const p of W.work.pages) {
-      let page;
-      if (p.src === 'blank') page = out.addPage([p.w, p.h]);
-      else { [page] = await out.copyPages(srcDocs[p.src], [p.index]); out.addPage(page); }
-      const baseRot = page.getRotation().angle || 0;
-      const rot = (baseRot + p.rot) % 360;
-      page.setRotation(degrees(rot));
+      let page, rot;
+      const pageAnns = W.work.anns.filter(z => z.page === p.id);
+      const raster = secure && p.src !== 'blank' && pageAnns.some(a => a.type === 'edit' || a.type === 'whiteout');
+      if (raster) {
+        // Sayfayı görüntüye çevir; silinen alanları görüntünün üzerine boya (bilgi gerçekten kalkar)
+        const [dw, dh] = dispSize(p);
+        const cv = document.createElement('canvas'); await renderPageCanvas(p, cv, 2.5 / devicePixelRatio);
+        const g = cv.getContext('2d'), k = cv.width / dw;
+        for (const a of pageAnns) if (a.type === 'edit' || a.type === 'whiteout') { g.fillStyle = a.type === 'edit' ? a.bg : (a.fill || '#ffffff'); g.fillRect(a.x * k - 1, a.y * k - 1, a.w * k + 2, a.h * k + 2); }
+        const img = await out.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', .92))).arrayBuffer());
+        page = out.addPage([dw, dh]); page.drawImage(img, { x: 0, y: 0, width: dw, height: dh }); rot = 0;
+      } else {
+        if (p.src === 'blank') page = out.addPage([p.w, p.h]);
+        else { [page] = await out.copyPages(srcDocs[p.src], [p.index]); out.addPage(page); }
+        const baseRot = page.getRotation().angle || 0;
+        rot = (baseRot + p.rot) % 360;
+        page.setRotation(degrees(rot));
+      }
       // görünen koordinatı PDF koordinatına çevir
       const { width: pw, height: ph } = page.getSize();
       const toPdf = (x, y) => {
@@ -525,7 +704,17 @@ async function exportPdf() {
       const box = a => { const [x1, y1] = toPdf(a.x, a.y), [x2, y2] = toPdf(a.x + a.w, a.y + a.h); return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }; };
       for (const a of W.work.anns.filter(z => z.page === p.id)) {
         if (a.type === 'highlight') page.drawRectangle({ ...box(a), color: hexRgb(a.color), opacity: .35 });
-        else if (a.type === 'whiteout') page.drawRectangle({ ...box(a), color: rgb(1, 1, 1) });
+        else if (a.type === 'whiteout') { if (!raster) page.drawRectangle({ ...box(a), color: a.fill ? hexRgb(a.fill) : rgb(1, 1, 1) }); }
+        else if (a.type === 'edit') {
+          if (!raster) page.drawRectangle({ ...box({ ...a, x: a.x - .5, y: a.y - .5, w: a.w + 1, h: a.h + 1 }), color: hexRgb(a.bg) });
+          if (a.text) {
+            const font = await f.pick(a.serif, a.bold);
+            let size = a.size; const tw = font.widthOfTextAtSize(a.text, size);
+            if (tw > a.w * 1.6) size = Math.max(a.size * .7, size * a.w * 1.6 / tw); // çok uzunsa biraz küçült
+            const [tx, ty] = toPdf(a.x + Math.max(1, a.size * .12), a.y + Math.max(1, a.size * .12) * .5 + a.size * .86);
+            page.drawText(a.text, { x: tx, y: ty, size, font, color: hexRgb(a.color), rotate: degrees(rot) });
+          }
+        }
         else if (a.type === 'rect') page.drawRectangle({ ...box(a), borderColor: hexRgb(a.color), borderWidth: 2 });
         else if (a.type === 'draw') for (let i = 1; i < a.points.length; i++) { const [x1, y1] = toPdf(...a.points[i - 1]), [x2, y2] = toPdf(...a.points[i]); page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: a.stroke || 2, color: hexRgb(a.color), lineCap: 1 }); }
         else if (a.type === 'image') { const img = a.src.startsWith('data:image/png') ? await out.embedPng(a.src) : await out.embedJpg(a.src); const b = box(a); page.drawImage(img, { ...b, rotate: degrees(rot), ...(rot === 90 ? { x: b.x + b.width } : rot === 180 ? { x: b.x + b.width, y: b.y + b.height } : rot === 270 ? { y: b.y + b.height } : {}) }); }
