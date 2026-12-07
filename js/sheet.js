@@ -316,7 +316,7 @@ export function Sheet(ctx) {
     for (let r = b.r1 + 1; r <= b.r2; r++) { labels.push(String(ev(addr(r, b.c1)))); for (let c = b.c1 + 1; c <= b.c2; c++) { const v = ev(addr(r, c)); series[c - b.c1 - 1].push(typeof v === 'number' ? v : 0); } }
     const ov = document.createElement('div');
     ov.className = 'present'; ov.style.cursor = 'default'; ov.style.background = '#000a';
-    ov.innerHTML = `<div style="background:var(--panel);padding:16px;border-radius:12px;width:min(860px,94vw)">
+    ov.innerHTML = `<div style="background:rgba(18,20,27,.97);border:1px solid rgba(255,255,255,.14);padding:16px;border-radius:18px;width:min(860px,94vw)">
       <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center"><b style="flex:1">Grafik</b>
       <select class="btn"><option value="bar">Sütun</option><option value="line">Çizgi</option><option value="pie">Pasta</option><option value="doughnut">Halka</option></select>
       <button class="btn" data-png>PNG indir</button><button class="btn" data-close>Kapat</button></div><canvas height="420"></canvas></div>`;

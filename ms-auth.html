@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head><meta charset="UTF-8"><title>Microsoft girişi · Masa Ofis</title>
+<style>html,body{margin:0;height:100%;background:#0a0b0f;color:#8c90a0;font:15px system-ui,sans-serif;display:grid;place-items:center}</style>
+</head>
+<body>
+<p>Microsoft hesabı bağlanıyor…</p>
+<script>
+  // Microsoft girişinden dönen kodu uygulamaya ilet ve ana sayfaya geri dön
+  const q = new URLSearchParams(location.search);
+  sessionStorage.setItem('masa-ofis-ms-cb', JSON.stringify({ code: q.get('code'), state: q.get('state'), error: q.get('error'), error_description: q.get('error_description') }));
+  location.replace('./#posta');
+</script>
+</body>
+</html>

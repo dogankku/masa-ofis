@@ -2,66 +2,117 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Masa Ofis</title>
-<meta name="theme-color" content="#efe9df" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0a0b0f">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div id="app">
-  <!-- Ana sayfa -->
-  <section id="home" class="view">
-    <header class="home-head">
-      <div class="brand"><img src="icons/icon.svg" alt=""><span>Masa Ofis</span></div>
-      <input id="search" type="search" placeholder="Dosyalarda ara…">
-      <label class="btn ghost">İçe aktar<input id="importFile" type="file" accept=".docx,.xlsx,.xls,.csv,.html,.txt" hidden></label>
-      <a class="btn ghost" href="tanitim/">Tanıtım</a>
-      <span id="syncState" class="sync-state" title="Eşitleme durumu"></span>
-      <button id="accountBtn" class="btn">Giriş yap</button>
-    </header>
-    <main class="home-main">
-      <div class="hero">
-        <h1>Bugün ne <span class="serif">yazıyoruz</span>?</h1>
-        <span id="heroReadout" class="mono" aria-live="polite"></span>
-      </div>
-      <h2>Yeni oluştur</h2>
-      <div class="new-row">
-        <button class="new-card" data-new="doc"><span class="ic doc">B</span><span class="plus" aria-hidden="true">+</span><b>Boş belge</b><small>Kelime işlemci</small></button>
-        <button class="new-card" data-new="sheet"><span class="ic sheet">T</span><span class="plus" aria-hidden="true">+</span><b>Boş tablo</b><small>Hesap tablosu, formüller</small></button>
-        <button class="new-card" data-new="slides"><span class="ic slides">S</span><span class="plus" aria-hidden="true">+</span><b>Boş sunum</b><small>Slaytlar, sunum modu</small></button>
-      </div>
-      <div class="list-head">
-        <h2>Son dosyalar</h2>
-        <div class="filters">
-          <button class="chip active" data-filter="all">Tümü</button>
-          <button class="chip" data-filter="doc">Belgeler</button>
-          <button class="chip" data-filter="sheet">Tablolar</button>
-          <button class="chip" data-filter="slides">Sunumlar</button>
-        </div>
-      </div>
-      <div id="fileList" class="file-list"></div>
-    </main>
-  </section>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="shell">
+  <!-- Sol menü -->
+  <nav id="rail" aria-label="Modüller">
+    <a class="rail-logo" href="#ana" title="Masa Ofis"><img src="icons/icon.svg" alt="Masa Ofis"></a>
+    <div class="rail-items">
+      <a href="#ana" data-view="home" style="--c:var(--c-home)" title="Ana sayfa"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Ana sayfa</span></a>
+      <a href="#posta" data-view="mail" style="--c:var(--c-mail)" title="Posta"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Posta</span><b class="badge" id="mailBadge" hidden></b></a>
+      <a href="#takvim" data-view="calendar" style="--c:var(--c-cal)" title="Takvim"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Takvim</span></a>
+      <a href="#kisiler" data-view="people" style="--c:var(--c-people)" title="Kişiler"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 20c0-3-2-5-5-5"/></svg><span>Kişiler</span></a>
+      <hr>
+      <a href="#belgeler" data-view="files" data-type="doc" style="--c:var(--c-doc)" title="Belgeler"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg><span>Belgeler</span></a>
+      <a href="#tablolar" data-view="files" data-type="sheet" style="--c:var(--c-sheet)" title="Tablolar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><span>Tablolar</span></a>
+      <a href="#sunumlar" data-view="files" data-type="slides" style="--c:var(--c-slides)" title="Sunumlar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8M7 12l3-3 3 2 4-4"/></svg><span>Sunumlar</span></a>
+    </div>
+    <button id="accountBtn" class="rail-account" title="Hesap"><span id="avatar">?</span></button>
+  </nav>
 
-  <!-- Düzenleyici -->
-  <section id="editor" class="view" hidden>
-    <header class="ed-head">
-      <button id="backBtn" class="btn ghost" title="Ana sayfa">←</button>
-      <span id="edIcon" class="ic small"></span>
-      <input id="titleInput" class="title-input" spellcheck="false">
-      <span id="saveState" class="save-state">Kaydedildi</span>
-      <div class="spacer"></div>
-      <div id="edActions" class="ed-actions"></div>
+  <main id="main">
+    <!-- Üst çubuk -->
+    <header id="topbar">
+      <button id="paletteBtn" class="search-pill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Ara ya da komut yaz…</span><kbd>Ctrl K</kbd></button>
+      <div class="top-right">
+        <span id="syncState" class="sync-state" title="Eşitleme durumu"></span>
+        <label class="btn ghost small">İçe aktar<input id="importFile" type="file" accept=".docx,.xlsx,.xls,.csv,.html,.txt" hidden></label>
+        <button class="btn grad small" id="newMenuBtn">+ Yeni</button>
+      </div>
     </header>
-    <div id="toolbar" class="toolbar"></div>
-    <div id="edBody" class="ed-body"></div>
-    <footer id="statusBar" class="status-bar"></footer>
-  </section>
+
+    <!-- Ana sayfa -->
+    <section id="home" class="view">
+      <div class="dash">
+        <div class="hello">
+          <p class="eyebrow" id="todayLabel"></p>
+          <h1 id="greeting">Merhaba</h1>
+        </div>
+        <div class="create-row">
+          <button class="create" data-new="doc" style="--c:var(--c-doc)"><span class="glyph">Aa</span><b>Belge</b><small>Yaz, biçimlendir, Word'e aktar</small></button>
+          <button class="create" data-new="sheet" style="--c:var(--c-sheet)"><span class="glyph">Σ</span><b>Tablo</b><small>Formüller, grafikler, Excel</small></button>
+          <button class="create" data-new="slides" style="--c:var(--c-slides)"><span class="glyph">▶</span><b>Sunum</b><small>Slaytlar, temalar, PowerPoint</small></button>
+          <button class="create" data-act="compose" style="--c:var(--c-mail)"><span class="glyph">@</span><b>E-posta</b><small>Outlook hesabınla gönder</small></button>
+        </div>
+        <div class="widgets">
+          <article class="card widget" id="wMail" style="--c:var(--c-mail)">
+            <header><h3>Gelen kutusu</h3><a href="#posta" class="more">Tümü →</a></header>
+            <div class="wbody"></div>
+          </article>
+          <article class="card widget" id="wCal" style="--c:var(--c-cal)">
+            <header><h3>Bugün</h3><a href="#takvim" class="more">Takvim →</a></header>
+            <div class="wbody"></div>
+          </article>
+        </div>
+        <div class="section-head"><h2>Son dosyalar</h2>
+          <div class="filters">
+            <button class="chip active" data-filter="all">Tümü</button>
+            <button class="chip" data-filter="doc">Belgeler</button>
+            <button class="chip" data-filter="sheet">Tablolar</button>
+            <button class="chip" data-filter="slides">Sunumlar</button>
+          </div>
+        </div>
+        <div id="fileList" class="file-grid"></div>
+      </div>
+    </section>
+
+    <!-- Dosya listesi (Belgeler / Tablolar / Sunumlar) -->
+    <section id="files" class="view" hidden>
+      <div class="dash">
+        <div class="hello"><p class="eyebrow" id="filesCount"></p><h1 id="filesTitle">Belgeler</h1></div>
+        <div class="files-tools"><input id="filesSearch" type="search" placeholder="Bu listede ara…"><button class="btn grad" id="filesNew">+ Yeni</button></div>
+        <div id="filesGrid" class="file-grid"></div>
+      </div>
+    </section>
+
+    <section id="mail" class="view" hidden></section>
+    <section id="calendar" class="view" hidden></section>
+    <section id="people" class="view" hidden></section>
+
+    <!-- Düzenleyici -->
+    <section id="editor" class="view" hidden>
+      <header class="ed-head">
+        <button id="backBtn" class="icon-btn" title="Geri">←</button>
+        <span id="edIcon" class="ftype"></span>
+        <input id="titleInput" class="title-input" spellcheck="false">
+        <span id="saveState" class="save-state">Kaydedildi</span>
+        <div class="spacer"></div>
+        <div id="edActions" class="ed-actions"></div>
+      </header>
+      <div id="toolbar" class="toolbar"></div>
+      <div id="edBody" class="ed-body"></div>
+      <footer id="statusBar" class="status-bar"></footer>
+    </section>
+  </main>
 </div>
+
+<!-- Komut paleti -->
+<dialog id="palette" class="palette">
+  <input id="paletteInput" placeholder="Dosya aç, modüle git, yeni oluştur…" autocomplete="off">
+  <ul id="paletteList" role="listbox"></ul>
+  <footer><span>↑↓ seç</span><span>↵ aç</span><span>Esc kapat</span></footer>
+</dialog>
+
 <dialog id="authDialog" class="auth">
   <form method="dialog" id="authForm" novalidate>
     <button type="button" class="x" data-close aria-label="Kapat">✕</button>
@@ -75,7 +126,7 @@
     <label>E-posta<input id="authEmail" type="email" autocomplete="email" required></label>
     <label id="pwRow">Şifre<input id="authPassword" type="password" autocomplete="current-password" minlength="6"></label>
     <p id="authMsg" class="msg" role="status"></p>
-    <button id="authSubmit" class="btn primary wide" type="submit">Giriş yap</button>
+    <button id="authSubmit" class="btn grad wide" type="submit">Giriş yap</button>
     <button id="forgotBtn" type="button" class="link">Şifremi unuttum</button>
   </form>
   <div id="accountPanel" hidden>
@@ -91,7 +142,7 @@
     <h3>Yeni şifre belirle</h3>
     <label>Yeni şifre<input id="newPw" type="password" autocomplete="new-password" minlength="6" required></label>
     <p id="newPwMsg" class="msg"></p>
-    <button class="btn primary wide" type="submit">Şifreyi kaydet</button>
+    <button class="btn grad wide" type="submit">Şifreyi kaydet</button>
   </form>
 </dialog>
 <div id="toast" class="toast"></div>

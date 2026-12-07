@@ -81,8 +81,8 @@ export function initAccountUI() {
     const s = $('syncState');
     s.textContent = ev.user ? STATE_TEXT[ev.state] : (ev.state === 'offline' ? 'Yerel mod' : '');
     s.classList.toggle('error', ev.state === 'error');
-    $('accountBtn').textContent = ev.user ? ev.user.email.split('@')[0] : 'Giriş yap';
-    $('accountBtn').title = ev.user ? ev.user.email : 'Dosyalarını buluta yedekle';
+    $('avatar').textContent = ev.user ? ev.user.email[0].toLocaleUpperCase('tr') : '?';
+    $('accountBtn').title = ev.user ? 'Masa Ofis hesabı: ' + ev.user.email : 'Masa Ofis hesabı: giriş yap';
     $('accountSync').textContent = ev.user ? 'Durum: ' + (STATE_TEXT[ev.state] || '—') : '';
     // Düzenleyicide de göster
     const ed = $('saveState');

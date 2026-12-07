@@ -1,6 +1,6 @@
 // Çevrimdışı önbellek: uygulama dosyaları önceden, CDN kütüphaneleri ilk kullanımda saklanır
-const CACHE = 'masa-ofis-v3';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/ui.js', 'js/formula.js', 'js/writer.js', 'js/sheet.js', 'js/slides.js', 'js/cloud.js', 'js/account.js', 'manifest.json', 'icons/icon.svg', 'tanitim/'];
+const CACHE = 'masa-ofis-v4';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/ui.js', 'js/formula.js', 'js/writer.js', 'js/sheet.js', 'js/slides.js', 'js/cloud.js', 'js/account.js', 'js/ms.js', 'js/mail.js', 'js/calendar.js', 'js/people.js', 'manifest.json', 'icons/icon.svg', 'tanitim/'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

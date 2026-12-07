@@ -4,62 +4,120 @@ import { Sheet, sheetFromWorkbook } from './sheet.js';
 import { Slides } from './slides.js';
 import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
 import { initAccountUI } from './account.js';
+import { handleCallback, isConnected, onMs } from './ms.js';
+import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initials } from './mail.js';
+import { showCalendar, todayEvents, hm } from './calendar.js';
+import { showPeople } from './people.js';
 
 const MODULES = { doc: Writer, sheet: Sheet, slides: Slides };
 const TYPE_INFO = {
-  doc: { letter: 'B', label: 'Belge', untitled: 'Adsız belge' },
-  sheet: { letter: 'T', label: 'Tablo', untitled: 'Adsız tablo' },
-  slides: { letter: 'S', label: 'Sunum', untitled: 'Adsız sunum' },
+  doc: { letter: 'B', label: 'Belge', plural: 'Belgeler', untitled: 'Adsız belge', color: 'var(--c-doc)', route: 'belgeler' },
+  sheet: { letter: 'T', label: 'Tablo', plural: 'Tablolar', untitled: 'Adsız tablo', color: 'var(--c-sheet)', route: 'tablolar' },
+  slides: { letter: 'S', label: 'Sunum', plural: 'Sunumlar', untitled: 'Adsız sunum', color: 'var(--c-slides)', route: 'sunumlar' },
 };
+const ROUTES = { ana: 'home', posta: 'mail', takvim: 'calendar', kisiler: 'people', belgeler: 'files', tablolar: 'files', sunumlar: 'files' };
+const ROUTE_TYPE = { belgeler: 'doc', tablolar: 'sheet', sunumlar: 'slides' };
 const $ = id => document.getElementById(id);
-let current = null; // { file, instance }
-let filter = 'all';
+let current = null; // açık dosya { file, instance }
+let filter = 'all', filesType = 'doc';
 
-// ---------- Ana sayfa ----------
-async function renderList() {
-  const q = $('search').value.trim().toLocaleLowerCase('tr');
-  const files = (await store.all())
-    .filter(f => filter === 'all' || f.type === filter)
-    .filter(f => !q || f.title.toLocaleLowerCase('tr').includes(q))
-    .sort((a, b) => b.updated - a.updated);
-  const list = $('fileList');
-  updateReadout();
-  if (!files.length) {
-    list.innerHTML = q
-      ? `<div class="empty"><b>Bulunamadı</b>“${esc(q)}” ile eşleşen dosya yok.</div>`
-      : `<div class="empty"><b>Masa boş</b>Yukarıdan bir belge, tablo ya da sunum başlatın.</div>`;
-    return;
+// ---------- Dosya kartları ----------
+const relTime = t => {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'şimdi';
+  if (s < 3600) return Math.floor(s / 60) + ' dk önce';
+  if (s < 86400) return Math.floor(s / 3600) + ' sa önce';
+  if (s < 604800) return Math.floor(s / 86400) + ' gün önce';
+  return new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+};
+function preview(f) {
+  if (f.type === 'doc') {
+    const txt = (f.content?.html || '').replace(/<(h1|h2|h3)[^>]*>/g, '<b style="font-size:9px">').replace(/<\/(h1|h2|h3)>/g, '</b><br>').replace(/<(?!\/?b|br)[^>]+>/g, ' ').slice(0, 600);
+    return `<div class="sheetlet">${txt}</div>`;
   }
-  list.innerHTML = files.map(f => `
-    <div class="file-row" data-id="${f.id}">
-      <span class="ic small ${f.type}">${TYPE_INFO[f.type].letter}</span>
-      <span class="name">${esc(f.title)}</span>
-      <span class="date">${new Date(f.updated).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}</span>
-      <button class="del" data-del="${f.id}" title="Sil">🗑</button>
+  if (f.type === 'sheet') {
+    const cells = f.content?.cells || {};
+    const rows = [];
+    for (let r = 1; r <= 9; r++) { const row = []; for (const c of 'ABCD') row.push(esc(String(cells[c + r] ?? '').slice(0, 10))); rows.push(`<tr>${row.map(v => `<td style="border:1px solid #2a2e38;padding:1px 3px;height:9px">${v.startsWith('=') ? '<i>ƒx</i>' : v}</td>`).join('')}</tr>`); }
+    return `<div class="sheetlet dark" style="padding:0"><table style="border-collapse:collapse;width:100%;font-size:6px">${rows.join('')}</table></div>`;
+  }
+  const s = f.content?.slides?.[0];
+  const title = s?.els?.find(e => e.type === 'text')?.html?.replace(/<[^>]+>/g, '') || '';
+  return `<div class="sheetlet" style="background:${esc(s?.bg || '#fff')};display:grid;place-items:center;text-align:center;font-size:11px;font-weight:700;color:${esc(s?.els?.[0]?.color || '#111')}">${esc(title.slice(0, 60))}</div>`;
+}
+function fileCards(files, emptyMsg) {
+  if (!files.length) return `<div class="empty"><b>${emptyMsg[0]}</b>${emptyMsg[1]}</div>`;
+  return files.map(f => `
+    <div class="fcard" data-id="${f.id}" style="--c:${TYPE_INFO[f.type].color}" tabindex="0">
+      <div class="thumb-area">${preview(f)}</div>
+      <div class="meta"><span class="ftype" style="--c:${TYPE_INFO[f.type].color}">${TYPE_INFO[f.type].letter}</span><span class="n"><b>${esc(f.title)}</b><small>${relTime(f.updated)}</small></span></div>
+      <button class="del" data-del="${f.id}" title="Sil" aria-label="Sil">✕</button>
     </div>`).join('');
 }
-
-$('fileList').addEventListener('click', async e => {
+async function handleFileClick(e) {
   const del = e.target.closest('[data-del]');
   if (del) {
     e.stopPropagation();
-    if (confirm('Bu dosya kalıcı olarak silinsin mi?')) { const f = await store.get(del.dataset.del); await store.remove(del.dataset.del); markDeleted(f); renderList(); }
+    if (confirm('Bu dosya kalıcı olarak silinsin mi?')) { const f = await store.get(del.dataset.del); await store.remove(del.dataset.del); markDeleted(f); refresh(); toast('Dosya silindi'); }
     return;
   }
-  const row = e.target.closest('.file-row');
-  if (row) openFile(row.dataset.id);
-});
+  const card = e.target.closest('.fcard');
+  if (card) openFile(card.dataset.id);
+}
+$('fileList').addEventListener('click', handleFileClick);
+$('filesGrid').addEventListener('click', handleFileClick);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList?.contains('fcard')) openFile(e.target.dataset.id); });
+
+async function renderHome() {
+  const all = (await store.all()).sort((a, b) => b.updated - a.updated);
+  const files = all.filter(f => filter === 'all' || f.type === filter).slice(0, 12);
+  $('fileList').innerHTML = fileCards(files, ['Masan boş', 'Yukarıdan bir belge, tablo ya da sunum başlat.']);
+  const h = new Date().getHours();
+  $('greeting').textContent = h < 6 ? 'İyi geceler' : h < 12 ? 'Günaydın' : h < 18 ? 'İyi günler' : 'İyi akşamlar';
+  $('todayLabel').textContent = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }) + ` · ${all.length} dosya`;
+  renderWidgets();
+}
+async function renderWidgets() {
+  const wm = $('wMail').querySelector('.wbody'), wc = $('wCal').querySelector('.wbody');
+  if (!isConnected()) wm.innerHTML = `<div class="wempty">Outlook, Hotmail ya da Microsoft 365 hesabını bağla; e-postaların burada görünsün.<a class="btn grad small" href="#posta">Hesabı bağla</a></div>`;
+  else {
+    wm.innerHTML = '<div class="wempty">Yükleniyor…</div>';
+    inboxPreview().then(r => {
+      $('wMail').querySelector('h3').textContent = `Gelen kutusu${r.unread ? ` · ${r.unread} okunmamış` : ''}`;
+      wm.innerHTML = r.items.length ? r.items.map(m => { const fr = m.from?.emailAddress || {}; return `<div class="wrow" data-mid="${m.id}"><span class="avatar" style="width:32px;height:32px;font-size:12px;background:${colorFor(fr.address)}">${esc(initials(fr.name || fr.address))}</span><span class="t"><b style="${m.isRead ? 'font-weight:500' : ''}">${esc(fr.name || fr.address || '')}</b><small>${esc(m.subject || '(konu yok)')}</small></span><span class="when">${new Date(m.receivedDateTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>`; }).join('') : '<div class="wempty">Gelen kutun boş 🎉</div>';
+    }).catch(e => { wm.innerHTML = `<div class="wempty">${e.needLogin ? 'Oturum sona erdi.' : 'Yüklenemedi.'}<a class="btn small" href="#posta">Postaya git</a></div>`; });
+  }
+  wm.onclick = e => { const r = e.target.closest('[data-mid]'); if (r) openMessageById(r.dataset.mid); };
+  const evs = await todayEvents();
+  wc.innerHTML = evs.length ? evs.map(e => `<div class="wrow" onclick="location.hash='#takvim'"><span class="when" style="min-width:48px">${e.allDay ? 'Tüm gün' : hm(e.start)}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.location || (e.source === 'outlook' ? 'Outlook' : 'Bu cihaz'))}</small></span></div>`).join('')
+    : `<div class="wempty">Bugün takviminde bir şey yok.<a class="btn small" href="#takvim">Etkinlik ekle</a></div>`;
+}
+
+async function renderFiles() {
+  const info = TYPE_INFO[filesType];
+  const q = $('filesSearch').value.trim().toLocaleLowerCase('tr');
+  const all = (await store.all()).filter(f => f.type === filesType).sort((a, b) => b.updated - a.updated);
+  const files = all.filter(f => !q || f.title.toLocaleLowerCase('tr').includes(q));
+  $('filesTitle').textContent = info.plural;
+  $('filesCount').textContent = `${all.length} ${info.label.toLocaleLowerCase('tr')}`;
+  $('filesNew').textContent = `+ Yeni ${info.label.toLocaleLowerCase('tr')}`;
+  $('filesGrid').innerHTML = fileCards(files, q ? ['Bulunamadı', `“${esc(q)}” ile eşleşen dosya yok.`] : [`Henüz ${info.label.toLocaleLowerCase('tr')} yok`, 'Sağ üstteki düğmeyle ilkini oluştur.']);
+}
+$('filesSearch').oninput = renderFiles;
+$('filesNew').onclick = () => createFile(filesType);
+
 document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => createFile(b.dataset.new));
+document.querySelector('[data-act="compose"]').onclick = () => openCompose();
 document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('active', x === b));
-  filter = b.dataset.filter; renderList();
+  filter = b.dataset.filter; renderHome();
 });
-$('search').oninput = renderList;
+$('newMenuBtn').onclick = () => openPalette('yeni ');
 
 async function createFile(type, title, content = null) {
   const file = { id: uid(), type, title: title || TYPE_INFO[type].untitled, content, created: Date.now(), updated: Date.now() };
   await store.put(file);
-  openFile(file.id);
+  location.hash = '#f/' + file.id;
 }
 
 // ---------- İçe aktarma ----------
@@ -73,14 +131,11 @@ $('importFile').onchange = async e => {
       await loadScript(LIBS.mammoth);
       const res = await window.mammoth.convertToHtml({ arrayBuffer: await f.arrayBuffer() });
       createFile('doc', name, { html: res.value });
-    } else if (ext === 'html') {
-      createFile('doc', name, { html: await f.text() });
-    } else if (ext === 'txt') {
-      createFile('doc', name, { html: (await f.text()).split('\n').map(l => `<p>${esc(l) || '<br>'}</p>`).join('') });
-    } else if (['xlsx', 'xls', 'csv'].includes(ext)) {
+    } else if (ext === 'html') createFile('doc', name, { html: await f.text() });
+    else if (ext === 'txt') createFile('doc', name, { html: (await f.text()).split('\n').map(l => `<p>${esc(l) || '<br>'}</p>`).join('') });
+    else if (['xlsx', 'xls', 'csv'].includes(ext)) {
       await loadScript(LIBS.xlsx);
-      const wb = window.XLSX.read(await f.arrayBuffer());
-      createFile('sheet', name, sheetFromWorkbook(wb));
+      createFile('sheet', name, sheetFromWorkbook(window.XLSX.read(await f.arrayBuffer())));
     } else toast('Bu dosya türü desteklenmiyor');
   } catch (err) { console.error(err); toast('İçe aktarılamadı: ' + err.message); }
 };
@@ -88,32 +143,45 @@ $('importFile').onchange = async e => {
 // ---------- Düzenleyici ----------
 async function openFile(id, discard = false) {
   const file = await store.get(id);
-  if (!file) { if (current?.file.id === id) { closeEditor(true); showHome(); } return; }
-  if (location.hash !== '#' + id) history.pushState(null, '', '#' + id);
+  if (!file) { closeEditor(true); toast('Dosya bulunamadı'); location.hash = '#ana'; return; }
+  if (location.hash !== '#f/' + id) history.pushState(null, '', '#f/' + id);
   closeEditor(discard);
-  $('home').hidden = true; $('editor').hidden = false;
+  showView('editor');
   const info = TYPE_INFO[file.type];
-  $('edIcon').className = 'ic small ' + file.type; $('edIcon').textContent = info.letter;
+  $('edIcon').textContent = info.letter; $('edIcon').style.setProperty('--c', info.color);
   $('titleInput').value = file.title;
   document.title = file.title + ' – Masa Ofis';
   for (const k of ['toolbar', 'edBody', 'edActions', 'statusBar']) $(k).innerHTML = '';
   setSaved(true);
-
   const ctx = {
-    file,
-    toolbar: $('toolbar'), body: $('edBody'), actions: $('edActions'), status: $('statusBar'),
+    file, toolbar: $('toolbar'), body: $('edBody'), actions: $('edActions'), status: $('statusBar'),
     title: () => $('titleInput').value.trim() || info.untitled,
     changed: () => scheduleSave(),
   };
   current = { file, instance: MODULES[file.type](ctx) };
+  // E-postayla gönder (belge ve tablo)
+  if (file.type !== 'slides') {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = '✉ E-postayla gönder';
+    b.onclick = async () => { await saveNow(); sendFileByMail(file.id); };
+    $('edActions').prepend(b);
+  }
+}
+async function sendFileByMail(id) {
+  const f = await store.get(id);
+  let att;
+  if (f.type === 'doc') att = new File(['﻿' + `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"></head><body>${f.content?.html || ''}</body></html>`], f.title + '.doc', { type: 'application/msword' });
+  else {
+    const { createEvaluator, formatValue, addr, parseRef } = await import('./formula.js');
+    const cells = f.content?.cells || {}; const ev = createEvaluator(a => cells[a]);
+    let mr = 0, mc = 0; for (const k of Object.keys(cells)) { const p = parseRef(k); mr = Math.max(mr, p.r); mc = Math.max(mc, p.c); }
+    const lines = []; for (let r = 0; r <= mr; r++) { const row = []; for (let c = 0; c <= mc; c++) row.push(String(formatValue(ev(addr(r, c))))); lines.push(row.join(';')); }
+    att = new File(['﻿' + lines.join('\r\n')], f.title + '.csv', { type: 'text/csv' });
+  }
+  openCompose({ subject: f.title, attachments: [att] });
 }
 
 let saveTimer;
-function scheduleSave() {
-  setSaved(false);
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 700);
-}
+function scheduleSave() { setSaved(false); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
 async function saveNow() {
   clearTimeout(saveTimer);
   if (!current) return;
@@ -132,51 +200,98 @@ function setSaved(ok) {
   el.textContent = ok ? 'Kaydedildi' + (el.dataset.cloud ? ' · ' + el.dataset.cloud.replace(/^\S+ /, '') : '') : 'Kaydediliyor…';
   el.classList.toggle('dirty', !ok);
 }
-
-async function updateReadout() {
-  const all = await store.all();
-  const n = t => all.filter(f => f.type === t).length;
-  const time = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-  $('heroReadout').textContent = `${n('doc')} belge · ${n('sheet')} tablo · ${n('slides')} sunum · ${time}`;
-}
-setInterval(() => !$('home').hidden && updateReadout(), 60_000);
-
 function closeEditor(discard = false) {
   if (!current) return;
   if (discard) clearTimeout(saveTimer); else saveNow();
   current.instance.destroy?.();
   current = null;
 }
-
 $('titleInput').oninput = () => { document.title = $('titleInput').value + ' – Masa Ofis'; scheduleSave(); };
-$('backBtn').onclick = () => { history.pushState(null, '', location.pathname); showHome(); };
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow().then(() => toast('Kaydedildi')); }
-});
+$('backBtn').onclick = () => { const t = current?.file.type; location.hash = t ? '#' + TYPE_INFO[t].route : '#ana'; };
 window.addEventListener('beforeunload', () => current && saveNow());
 
-function showHome() {
-  closeEditor();
-  $('editor').hidden = true; $('home').hidden = false;
-  document.title = 'Masa Ofis';
-  renderList();
+// ---------- Yönlendirme ----------
+function showView(name) {
+  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'editor']) $(v).hidden = v !== name;
+  $('topbar').hidden = name === 'editor';
 }
-
+function markRail(key) {
+  document.querySelectorAll('.rail-items a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + key));
+}
 function route() {
-  const id = location.hash.slice(1);
-  id ? openFile(id) : showHome();
+  const h = decodeURIComponent(location.hash.slice(1)) || 'ana';
+  if (h.startsWith('f/')) { const f = h.slice(2); if (current?.file.id !== f) openFile(f); markRail(''); return; }
+  if (!ROUTES[h] && h.length > 6) { location.replace('#f/' + h); return; } // eski bağlantılar
+  closeEditor();
+  const view = ROUTES[h] || 'home';
+  showView(view); markRail(ROUTES[h] ? h : 'ana');
+  document.title = ({ home: 'Masa Ofis', mail: 'Posta', calendar: 'Takvim', people: 'Kişiler', files: TYPE_INFO[ROUTE_TYPE[h]]?.plural })[view] + (view === 'home' ? '' : ' – Masa Ofis');
+  if (view === 'home') renderHome();
+  if (view === 'files') { filesType = ROUTE_TYPE[h]; $('filesSearch').value = ''; renderFiles(); }
+  if (view === 'mail') showMail($('mail'));
+  if (view === 'calendar') showCalendar($('calendar'));
+  if (view === 'people') showPeople($('people'));
 }
-window.addEventListener('popstate', route);
+function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); }
+window.addEventListener('hashchange', route);
+
+// ---------- Komut paleti (Ctrl+K) ----------
+const pal = $('palette'), palIn = $('paletteInput'), palList = $('paletteList');
+let palItems = [], palSel = 0;
+async function openPalette(prefill = '') {
+  const files = (await store.all()).sort((a, b) => b.updated - a.updated);
+  const actions = [
+    { g: 'Oluştur', t: 'Yeni belge', k: 'yeni belge word', c: 'var(--c-doc)', l: 'B', run: () => createFile('doc') },
+    { g: 'Oluştur', t: 'Yeni tablo', k: 'yeni tablo excel', c: 'var(--c-sheet)', l: 'T', run: () => createFile('sheet') },
+    { g: 'Oluştur', t: 'Yeni sunum', k: 'yeni sunum powerpoint', c: 'var(--c-slides)', l: 'S', run: () => createFile('slides') },
+    { g: 'Oluştur', t: 'Yeni e-posta', k: 'yeni eposta mail outlook', c: 'var(--c-mail)', l: '@', run: () => openCompose() },
+    { g: 'Git', t: 'Ana sayfa', k: 'ana sayfa', c: 'var(--c-home)', l: '⌂', run: () => location.hash = '#ana' },
+    { g: 'Git', t: 'Posta', k: 'posta mail gelen kutusu outlook', c: 'var(--c-mail)', l: '✉', run: () => location.hash = '#posta' },
+    { g: 'Git', t: 'Takvim', k: 'takvim etkinlik', c: 'var(--c-cal)', l: '▦', run: () => location.hash = '#takvim' },
+    { g: 'Git', t: 'Kişiler', k: 'kişiler rehber', c: 'var(--c-people)', l: '☺', run: () => location.hash = '#kisiler' },
+    { g: 'Git', t: 'Belgeler', k: 'belgeler', c: 'var(--c-doc)', l: 'B', run: () => location.hash = '#belgeler' },
+    { g: 'Git', t: 'Tablolar', k: 'tablolar', c: 'var(--c-sheet)', l: 'T', run: () => location.hash = '#tablolar' },
+    { g: 'Git', t: 'Sunumlar', k: 'sunumlar', c: 'var(--c-slides)', l: 'S', run: () => location.hash = '#sunumlar' },
+    { g: 'Git', t: 'Tanıtım sayfası', k: 'tanıtım hakkında', c: 'var(--c-home)', l: 'i', run: () => location.href = 'tanitim/' },
+    ...files.map(f => ({ g: 'Dosyalar', t: f.title, k: f.title, c: TYPE_INFO[f.type].color, l: TYPE_INFO[f.type].letter, sub: relTime(f.updated), run: () => openFile(f.id) })),
+  ];
+  const render = () => {
+    const q = palIn.value.trim().toLocaleLowerCase('tr');
+    palItems = actions.filter(a => !q || q.split(/\s+/).every(w => (a.k + ' ' + a.t).toLocaleLowerCase('tr').includes(w))).slice(0, 40);
+    palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+    let g = '';
+    palList.innerHTML = palItems.length ? palItems.map((a, i) => (a.g !== g ? (g = a.g, `<li class="grp">${a.g}</li>`) : '') + `<li class="${i === palSel ? 'on' : ''}" data-i="${i}" role="option"><span class="ftype" style="--c:${a.c}">${esc(a.l)}</span>${esc(a.t)}${a.sub ? `<small>${a.sub}</small>` : ''}</li>`).join('') : '<li class="grp">Sonuç yok</li>';
+    palList.querySelector('li.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  palIn.value = prefill; palSel = 0; render();
+  palIn.oninput = () => { palSel = 0; render(); };
+  palIn.onkeydown = e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); palSel = Math.min(palSel + 1, palItems.length - 1); render(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); palSel = Math.max(palSel - 1, 0); render(); }
+    if (e.key === 'Enter') { e.preventDefault(); const a = palItems[palSel]; if (a) { pal.close(); a.run(); } }
+  };
+  palList.onclick = e => { const li = e.target.closest('[data-i]'); if (li) { pal.close(); palItems[+li.dataset.i].run(); } };
+  pal.showModal(); palIn.focus();
+}
+pal.addEventListener('click', e => { if (e.target === pal) pal.close(); });
+$('paletteBtn').onclick = () => openPalette();
+document.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); pal.open ? pal.close() : openPalette(); }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow().then(() => toast('Kaydedildi')); }
+});
+
+// ---------- Başlat ----------
 initAccountUI();
 onCloud(ev => {
   if (ev.type !== 'remote-change') return;
-  if (!$('home').hidden) renderList();
-  // Açık dosya başka cihazda değiştiyse ve burada kaydedilmemiş değişiklik yoksa yenile
-  else if (current && (ev.ids.includes(current.file.id) || !ev.ids.length) && $('saveState').textContent.startsWith('Kaydedildi')) openFile(current.file.id, true);
+  refresh();
+  if (current && (ev.ids.includes(current.file.id) || !ev.ids.length) && $('saveState').textContent.startsWith('Kaydedildi')) openFile(current.file.id, true);
 });
-route();
+onMs(() => { if (!$('home').hidden) renderWidgets(); });
+handleCallback().then(ret => { if (ret) { toast('Microsoft hesabı bağlandı'); history.replaceState(null, '', ret); } })
+  .catch(e => toast('Microsoft girişi başarısız: ' + e.message))
+  .finally(() => route());
 initCloud();
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
