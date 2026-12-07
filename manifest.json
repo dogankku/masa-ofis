@@ -1,0 +1,14 @@
+{
+  "name": "Masa Ofis",
+  "short_name": "Masa Ofis",
+  "description": "Belge, tablo ve sunum — tarayıcıda, çevrimdışı çalışan ofis paketi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#1f3a5f",
+  "lang": "tr",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

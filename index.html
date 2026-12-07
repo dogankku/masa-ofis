@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masa Ofis</title>
+<meta name="theme-color" content="#1f3a5f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <!-- Ana sayfa -->
+  <section id="home" class="view">
+    <header class="home-head">
+      <div class="brand"><img src="icons/icon.svg" alt=""><span>Masa Ofis</span></div>
+      <input id="search" type="search" placeholder="Dosyalarda ara…">
+      <label class="btn ghost">İçe aktar<input id="importFile" type="file" accept=".docx,.xlsx,.xls,.csv,.html,.txt" hidden></label>
+    </header>
+    <main class="home-main">
+      <h2>Yeni oluştur</h2>
+      <div class="new-row">
+        <button class="new-card" data-new="doc"><span class="ic doc">B</span><b>Boş belge</b><small>Kelime işlemci</small></button>
+        <button class="new-card" data-new="sheet"><span class="ic sheet">T</span><b>Boş tablo</b><small>Hesap tablosu, formüller</small></button>
+        <button class="new-card" data-new="slides"><span class="ic slides">S</span><b>Boş sunum</b><small>Slaytlar, sunum modu</small></button>
+      </div>
+      <div class="list-head">
+        <h2>Son dosyalar</h2>
+        <div class="filters">
+          <button class="chip active" data-filter="all">Tümü</button>
+          <button class="chip" data-filter="doc">Belgeler</button>
+          <button class="chip" data-filter="sheet">Tablolar</button>
+          <button class="chip" data-filter="slides">Sunumlar</button>
+        </div>
+      </div>
+      <div id="fileList" class="file-list"></div>
+    </main>
+  </section>
+
+  <!-- Düzenleyici -->
+  <section id="editor" class="view" hidden>
+    <header class="ed-head">
+      <button id="backBtn" class="btn ghost" title="Ana sayfa">←</button>
+      <span id="edIcon" class="ic small"></span>
+      <input id="titleInput" class="title-input" spellcheck="false">
+      <span id="saveState" class="save-state">Kaydedildi</span>
+      <div class="spacer"></div>
+      <div id="edActions" class="ed-actions"></div>
+    </header>
+    <div id="toolbar" class="toolbar"></div>
+    <div id="edBody" class="ed-body"></div>
+    <footer id="statusBar" class="status-bar"></footer>
+  </section>
+</div>
+<div id="toast" class="toast"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

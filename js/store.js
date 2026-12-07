@@ -1,0 +1,64 @@
+// IndexedDB tabanlı yerel dosya deposu
+const DB_NAME = 'masa-ofis', STORE = 'files';
+let dbPromise;
+
+function openDb() {
+  return dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function run(mode, fn) {
+  return openDb().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    const req = fn(tx.objectStore(STORE));
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
+  }));
+}
+
+export const store = {
+  all: () => run('readonly', s => s.getAll()),
+  get: id => run('readonly', s => s.get(id)),
+  put: file => run('readwrite', s => s.put(file)),
+  remove: id => run('readwrite', s => s.delete(id)),
+};
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// CDN kütüphanelerini ihtiyaç anında yükle
+const loaded = {};
+export function loadScript(src) {
+  return loaded[src] ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = resolve;
+    s.onerror = () => { delete loaded[src]; reject(new Error('Kütüphane yüklenemedi: ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+export const LIBS = {
+  xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+  mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+  pptx: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
+};
+
+export function download(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+export const readAsDataURL = file => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(file); });
+
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
