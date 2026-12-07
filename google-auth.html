@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head><meta charset="UTF-8"><title>Google girişi · Masa Ofis</title>
+<style>html,body{margin:0;height:100%;background:#0a0b0f;color:#8c90a0;font:15px system-ui,sans-serif;display:grid;place-items:center}</style>
+</head>
+<body>
+<p>Google hesabı bağlanıyor…</p>
+<script>
+  // Google girişinden dönen belirteci uygulamaya ilet ve Posta ekranına dön
+  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  sessionStorage.setItem('masa-ofis-g-cb', JSON.stringify({ access_token: h.get('access_token'), expires_in: h.get('expires_in'), state: h.get('state') || q.get('state'), error: h.get('error') || q.get('error') }));
+  location.replace('./#posta');
+</script>
+</body>
+</html>

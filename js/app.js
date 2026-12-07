@@ -4,7 +4,9 @@ import { Sheet, sheetFromWorkbook, normalizeSheet } from './sheet.js';
 import { Slides } from './slides.js';
 import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
 import { initAccountUI } from './account.js';
-import { handleCallback, isConnected, onMs } from './ms.js';
+import { handleCallback, onMs } from './ms.js';
+import { gHandleCallback, onGoogle } from './google.js';
+import { connectedProviders } from './mail-providers.js';
 import { showMail, openCompose, inboxPreview, openMessageById, colorFor, initials } from './mail.js';
 import { showCalendar, todayEvents, hm, startReminders } from './calendar.js';
 import { showPeople } from './people.js';
@@ -82,15 +84,16 @@ async function renderHome() {
 }
 async function renderWidgets() {
   const wm = $('wMail').querySelector('.wbody'), wc = $('wCal').querySelector('.wbody');
-  if (!isConnected()) wm.innerHTML = `<div class="wempty">Outlook, Hotmail ya da Microsoft 365 hesabını bağla; e-postaların burada görünsün.<a class="btn grad small" href="#posta">Hesabı bağla</a></div>`;
+  if (!connectedProviders().length) wm.innerHTML = `<div class="wempty">Outlook ya da Gmail hesabını bağla; e-postaların burada görünsün.<a class="btn grad small" href="#posta">Hesabı bağla</a></div>`;
   else {
     wm.innerHTML = '<div class="wempty">Yükleniyor…</div>';
     inboxPreview().then(r => {
+      if (!r) { wm.innerHTML = '<div class="wempty">Gmail oturumunun süresi doldu.<a class="btn small" href="#posta">Yenile</a></div>'; return; }
       $('wMail').querySelector('h3').textContent = `Gelen kutusu${r.unread ? ` · ${r.unread} okunmamış` : ''}`;
-      wm.innerHTML = r.items.length ? r.items.map(m => { const fr = m.from?.emailAddress || {}; return `<div class="wrow" data-mid="${m.id}"><span class="avatar" style="width:32px;height:32px;font-size:12px;background:${colorFor(fr.address)}">${esc(initials(fr.name || fr.address))}</span><span class="t"><b style="${m.isRead ? 'font-weight:500' : ''}">${esc(fr.name || fr.address || '')}</b><small>${esc(m.subject || '(konu yok)')}</small></span><span class="when">${new Date(m.receivedDateTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>`; }).join('') : '<div class="wempty">Gelen kutun boş 🎉</div>';
+      wm.innerHTML = r.items.length ? r.items.map(m => `<div class="wrow" data-mid="${esc(m.id)}" data-prov="${r.provider}"><span class="avatar" style="width:32px;height:32px;font-size:12px;background:${colorFor(m.from.address)}">${esc(initials(m.from.name || m.from.address))}</span><span class="t"><b style="${m.isRead ? 'font-weight:500' : ''}">${esc(m.from.name || m.from.address || '')}</b><small>${esc(m.subject || '(konu yok)')}</small></span><span class="when">${new Date(m.date).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') : '<div class="wempty">Gelen kutun boş 🎉</div>';
     }).catch(e => { wm.innerHTML = `<div class="wempty">${e.needLogin ? 'Oturum sona erdi.' : 'Yüklenemedi.'}<a class="btn small" href="#posta">Postaya git</a></div>`; });
   }
-  wm.onclick = e => { const r = e.target.closest('[data-mid]'); if (r) openMessageById(r.dataset.mid); };
+  wm.onclick = e => { const r = e.target.closest('[data-mid]'); if (r) openMessageById(r.dataset.mid, r.dataset.prov); };
   const evs = await todayEvents();
   wc.innerHTML = evs.length ? evs.map(e => `<div class="wrow" onclick="location.hash='#takvim'"><span class="when" style="min-width:48px">${e.allDay ? 'Tüm gün' : hm(e.start)}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.location || (e.source === 'outlook' ? 'Outlook' : 'Bu cihaz'))}</small></span></div>`).join('')
     : `<div class="wempty">Bugün takviminde bir şey yok.<a class="btn small" href="#takvim">Etkinlik ekle</a></div>`;
@@ -309,7 +312,9 @@ onCloud(ev => {
   if (current && (ev.ids.includes(current.file.id) || !ev.ids.length) && $('saveState').textContent.startsWith('Kaydedildi')) openFile(current.file.id, true);
 });
 onMs(() => { if (!$('home').hidden) renderWidgets(); });
-handleCallback().then(ret => { if (ret) { toast('Microsoft hesabı bağlandı'); history.replaceState(null, '', ret); } })
+try { const g = gHandleCallback(); if (g) { toast('Google hesabı bağlandı'); localStorage.setItem('masa-ofis-mail-active', 'gmail'); history.replaceState(null, '', g); } } catch (e) { toast('Google girişi başarısız: ' + e.message); }
+onGoogle(() => { if (!$('home').hidden) renderWidgets(); });
+handleCallback().then(ret => { if (ret) { toast('Microsoft hesabı bağlandı'); localStorage.setItem('masa-ofis-mail-active', 'outlook'); history.replaceState(null, '', ret); } })
   .catch(e => toast('Microsoft girişi başarısız: ' + e.message))
   .finally(() => route());
 initCloud();

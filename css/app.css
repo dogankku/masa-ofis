@@ -397,6 +397,22 @@ mark.hit{background:#ffe066}
 .ms-logo i{width:8px;height:8px}
 .ms-logo i:nth-child(1){background:#f25022}.ms-logo i:nth-child(2){background:#7fba00}.ms-logo i:nth-child(3){background:#00a4ef}.ms-logo i:nth-child(4){background:#ffb900}
 
+.connect-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
+.connect-grid .connect{margin:0;max-width:none}
+.connect details{margin-top:14px}
+.accts{display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 12px}
+.acct-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;font-size:12.5px;font-weight:500}
+.acct-chip span{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--c);color:#fff;font-weight:800;font-size:11px}
+.acct-chip.on{border-color:var(--c);color:var(--ink);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.acct-chip.add{padding:5px 11px;font-size:15px}
+.g-btn{display:inline-flex;align-items:center;gap:10px}
+.g-logo{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#fff;color:#ea4335;font-weight:800;font-size:14px}
+dialog.mdl.wide{width:min(900px,96vw)}
+dialog.mdl footer{margin-top:14px}
+.compose .fld select{flex:1;border:0;background:transparent;color:var(--ink);padding:10px 0;outline:none}
+.compose .fld select option{background:var(--bg-2)}
+.compose .qhint{color:var(--muted);font-size:13px;border-left:3px solid var(--line-2);padding-left:10px}
+
 /* Yazma penceresi */
 dialog.compose{width:min(760px,96vw);height:min(680px,92vh);padding:0;border:1px solid var(--line-2);border-radius:var(--r-lg);background:rgba(18,20,27,.96);backdrop-filter:blur(30px);box-shadow:0 40px 120px rgba(0,0,0,.6)}
 dialog.compose[open]{display:flex;flex-direction:column;animation:pop .35s var(--ease)}

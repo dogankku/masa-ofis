@@ -43,3 +43,18 @@ GitHub Pages'e doğrudan konabilir.
 - **Toplantı kaydı:** ortamı dinler, canlı yazıya döker (Chrome/Edge), ses kaydı; bitince özet, kararlar, yapılacaklar ve tam dökümle not oluşturur.
 - **PDF:** aç, metin/vurgu/çizim/dikdörtgen/beyazla kapat/imza/resim ekle, sayfa döndür/sil/çoğalt/sırala, birleştir, form doldur, metni belgeye aktar, resimlerden ve belgeden PDF oluştur. Kütüphaneler `vendor/` içinde, internet gerekmez.
 - **Mesajlar:** her yere yaz (WhatsApp, Telegram, X, e-posta, SMS), Telegram botu ile uygulama içinde iki yönlü sohbet, X taslakları ve zincire bölme.
+
+## v0.6 — yarım kalan modüller tamamlandı
+- **Word:** gerçek `.docx` kaydetme (başlıklar, biçimler, listeler, tablolar, resimler, sayfa yapısı, üst/alt bilgi, sayfa numarası alanı, içindekiler, dipnot, yorum, izlenen değişiklikler).
+- **Excel:** tabloya yerleşen ve canlı güncellenen grafikler, veri doğrulama (açılır liste / sayı aralığı), hücre notları, sağ tık menüsü, satır yüksekliği.
+- **PowerPoint:** `.pptx` açma (metin, resim, şekil, tablo, arka plan, notlar), video ekleme (dosya / YouTube).
+- **PDF:** mevcut yazıyı değiştirme ve silme, "kalıcı olarak kaldır" (bilgiyi dosyadan tamamen siler), Türkçe OCR (taranmış PDF ve resimler).
+- **Takvim:** gün / hafta / ay görünümü, tekrarlayan etkinlikler, hatırlatma bildirimleri.
+- **E-posta:** Gmail hesabı, birden çok hesap, Outlook'ta 150 MB'a ve Gmail'de 35 MB'a kadar ek.
+- Tüm kütüphaneler `vendor/` içinde; internet olmadan da çalışır (Supabase eşitleme ve hesap bağlantıları hariç).
+
+### Gmail bağlantısı için kurulum
+1. Google Cloud Console → yeni proje → **Gmail API**'yi etkinleştir.
+2. **OAuth izin ekranı**: Harici, kendi e-postanı test kullanıcısı olarak ekle.
+3. **Kimlik bilgileri → OAuth istemci kimliği → Web uygulaması**: JavaScript kaynağı `https://dogankku.github.io`, yönlendirme `https://dogankku.github.io/masa-ofis/google-auth.html`.
+4. İstemci kimliğini Masa Ofis › Posta › Hesap ekle ekranına yapıştır.
