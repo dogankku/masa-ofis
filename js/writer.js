@@ -1,6 +1,7 @@
 // Kelime işlemci modülü (Word muadili)
 import { button, sep, select, color, fileButton, action, ribbon, group, modal, popup } from './ui.js';
 import { download, readAsDataURL, toast, esc, uid } from './store.js';
+import { attachMerge } from './mailmerge.js';
 import { exportDocx } from './docx-export.js';
 
 const SIZES = { A4: [794, 1123], Letter: [816, 1056], A5: [559, 794], Legal: [816, 1344] };
@@ -12,7 +13,7 @@ export function Writer(ctx) {
   const { toolbar: tb, body, actions, status, file } = ctx;
   const data = {
     html: '<h1>Başlık</h1><p>Yazmaya başlayın…</p>', header: '', footer: '', comments: [],
-    page: { size: 'A4', orient: 'p', margin: 'normal', cols: 1, numbers: 'none' }, track: false, zoom: 100,
+    page: { size: 'A4', orient: 'p', margin: 'normal', cols: 1, numbers: 'none' }, track: false, zoom: 100, view: 'pages',
     ...(file.content || {}),
   };
   data.page = { size: 'A4', orient: 'p', margin: 'normal', cols: 1, numbers: 'none', ...data.page };
@@ -20,6 +21,7 @@ export function Writer(ctx) {
   body.innerHTML = `
     <div class="page-wrap">
       <div class="paper">
+        <div class="sheets" aria-hidden="true"></div>
         <div class="hf hdr" contenteditable="plaintext-only" data-ph="Üst bilgi — çift tıklayıp yaz" spellcheck="false"></div>
         <div class="page" contenteditable="true" spellcheck="true"></div>
         <div class="hf ftr" contenteditable="plaintext-only" data-ph="Alt bilgi" spellcheck="false"></div>
@@ -29,7 +31,8 @@ export function Writer(ctx) {
     </div>`;
   const paper = body.querySelector('.paper'), page = body.querySelector('.page');
   const hdr = body.querySelector('.hdr'), ftr = body.querySelector('.ftr');
-  const cpanel = body.querySelector('.cpanel'), pmarks = body.querySelector('.pmarks');
+  const cpanel = body.querySelector('.cpanel'), pmarks = body.querySelector('.pmarks'), sheetsEl = body.querySelector('.sheets');
+  const pagStyle = document.createElement('style'); document.head.appendChild(pagStyle);
   page.innerHTML = data.html; hdr.textContent = data.header; ftr.textContent = data.footer;
   document.execCommand('styleWithCSS', false, true);
   const printStyle = document.createElement('style'); document.head.appendChild(printStyle);
@@ -38,7 +41,7 @@ export function Writer(ctx) {
   const restore = () => { page.focus(); if (savedRange) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); } };
   const cmd = (c, v = null) => { restore(); document.execCommand(c, false, v); onChange(); };
   const toggles = {};
-  const R = ribbon(tb, ['Giriş', 'Ekle', 'Düzen', 'Gözden Geçir', 'Görünüm']);
+  const R = ribbon(tb, ['Giriş', 'Ekle', 'Düzen', 'Postalar', 'Gözden Geçir', 'Görünüm']);
 
   // ===== Giriş =====
   let g = group(R['Giriş'], 'Pano');
@@ -113,6 +116,8 @@ export function Writer(ctx) {
   const numSel = select(g, 'Sayfa numarası (yazdırırken)', [['none', '# Numara yok'], ['bottom-center', '# Alt orta'], ['bottom-right', '# Alt sağ'], ['top-right', '# Üst sağ']], v => setPage({ numbers: v }));
 
   // ===== Gözden Geçir =====
+  const merge = attachMerge({ tab: R['Postalar'], group, button, page, data, cmd: (c, v) => cmd(c, v), onChange: () => onChange(), title: () => ctx.title() });
+  const htmlOut = () => merge.clean(page.cloneNode(true)).innerHTML;
   g = group(R['Gözden Geçir'], 'Yorumlar');
   button(g, '💬 Yeni yorum', 'Seçili metne yorum ekle', addComment, 'wide-btn');
   button(g, '☰ Yorumlar', 'Yorum panelini aç/kapat', () => { cpanel.hidden = !cpanel.hidden; renderComments(); }, 'wide-btn');
@@ -125,6 +130,13 @@ export function Writer(ctx) {
   button(g, '123 Sözcük sayısı', 'Ayrıntılı sözcük sayısı', wordCount, 'wide-btn');
 
   // ===== Görünüm =====
+  g = group(R['Görünüm'], 'Görünüm');
+  const viewBtns = {
+    pages: button(g, '▭ Sayfa düzeni', 'Belgeyi yazdırılacağı gibi ayrı sayfalar hâlinde göster', () => setView('pages'), 'wide-btn'),
+    web: button(g, '≡ Akış', 'Sayfa sınırları olmadan kesintisiz göster', () => setView('web'), 'wide-btn'),
+  };
+  function setView(v) { data.view = v; Object.entries(viewBtns).forEach(([k, b]) => b.classList.toggle('on', k === v)); paginate(); ctx.changed(); }
+  viewBtns[data.view === 'web' ? 'web' : 'pages'].classList.add('on');
   g = group(R['Görünüm'], 'Yakınlaştır');
   const zoom = document.createElement('input'); zoom.type = 'range'; zoom.min = 50; zoom.max = 200; zoom.step = 10; zoom.value = data.zoom; zoom.title = 'Yakınlaştırma';
   const zl = document.createElement('span'); zl.className = 'zl'; zl.style.cssText = 'font:12px var(--mono);min-width:44px;text-align:center';
@@ -137,11 +149,11 @@ export function Writer(ctx) {
   // ===== Dışa aktarma =====
   const fullHtml = () => {
     const pm = currentPageCss();
-    return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(ctx.title())}</title><style>@page{size:${pm.w}mm ${pm.h}mm;margin:${pm.mt}mm ${pm.ml}mm}body{font-family:Calibri,sans-serif;font-size:11pt}ins.trk{color:#15803d}del.trk{color:#b91c1c}</style></head><body>${data.header ? `<p style="color:#666;font-size:9pt">${esc(data.header)}</p>` : ''}${page.innerHTML}${data.footer ? `<p style="color:#666;font-size:9pt">${esc(data.footer)}</p>` : ''}</body></html>`;
+    return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(ctx.title())}</title><style>@page{size:${pm.w}mm ${pm.h}mm;margin:${pm.mt}mm ${pm.ml}mm}body{font-family:Calibri,sans-serif;font-size:11pt}ins.trk{color:#15803d}del.trk{color:#b91c1c}</style></head><body>${data.header ? `<p style="color:#666;font-size:9pt">${esc(data.header)}</p>` : ''}${htmlOut()}${data.footer ? `<p style="color:#666;font-size:9pt">${esc(data.footer)}</p>` : ''}</body></html>`;
   };
   action(actions, 'Word (.docx)', async e => {
     const b = e.currentTarget; b.disabled = true; b.textContent = 'Hazırlanıyor…';
-    try { download(ctx.title() + '.docx', await exportDocx({ ...data, header: hdr.textContent, footer: ftr.textContent }, page.innerHTML, ctx.title())); }
+    try { download(ctx.title() + '.docx', await exportDocx({ ...data, header: hdr.textContent, footer: ftr.textContent }, htmlOut(), ctx.title())); }
     catch (err) { console.error(err); toast('Word dosyası oluşturulamadı: ' + err.message); }
     finally { b.disabled = false; b.textContent = 'Word (.docx)'; }
   });
@@ -174,7 +186,7 @@ export function Writer(ctx) {
     if (data.footer) boxes.push(box(data.page.numbers === 'bottom-center' ? 'bottom-left' : 'bottom-center', q(data.footer)));
     if (data.page.numbers !== 'none') boxes.push(box(data.page.numbers, num));
     printStyle.textContent = `@media print{@page{size:${p.w}mm ${p.h}mm;margin:${p.mt}mm ${p.ml}mm;${boxes.join('')}}}`;
-    updateStatus();
+    paginate(); updateStatus();
   }
   function setPage(patch) { Object.assign(data.page, patch); applyPage(); ctx.changed(); }
 
@@ -385,14 +397,54 @@ export function Writer(ctx) {
     const words = text ? text.split(/\s+/).length : 0;
     await modal('Sözcük sayısı', [], { ok: 'Kapat', text: `Sayfa: ${pageCount()} · Sözcük: ${words.toLocaleString('tr-TR')} · Karakter (boşluksuz): ${text.replace(/\s/g, '').length.toLocaleString('tr-TR')} · Karakter (boşluklu): ${text.length.toLocaleString('tr-TR')} · Paragraf: ${page.querySelectorAll('p,li,h1,h2,h3,h4').length}` });
   }
-  const pageCount = () => { const ph = currentPageCss().ph; return Math.max(1, Math.ceil(paper.scrollHeight / ph)); };
+  // ----- Gerçek sayfa görünümü -----
+  // İçeriğe dokunmadan (geri al yığını bozulmasın) ayrı bir stil katmanıyla sığmayan paragrafı sonraki sayfaya iter.
+  const GAP = 28;
+  let pages = 1, pagTimer = 0;
+  const schedulePaginate = () => { clearTimeout(pagTimer); pagTimer = setTimeout(paginate, 200); };
+  function paginate() {
+    clearTimeout(pagTimer);
+    const p = currentPageCss();
+    const paged = data.view !== 'web' && !(data.page.cols > 1) && page.isConnected;
+    paper.classList.toggle('paged', paged);
+    pagStyle.textContent = '';
+    if (!paged) { sheetsEl.innerHTML = ''; paper.style.minHeight = p.ph + 'px'; pages = Math.max(1, Math.ceil(paper.scrollHeight / p.ph)); pmarks.innerHTML = Array.from({ length: pages - 1 }, (_, i) => `<i style="top:${(i + 1) * p.ph}px"><span>Sayfa ${i + 2}</span></i>`).join(''); queueMicrotask(updateStatus); return; }
+    pmarks.innerHTML = '';
+    const H = p.ph, M = p.pmt, CH = H - 2 * M, base = page.offsetTop, rules = [];
+    let pageTop = 0, limit = CH, force = false;
+    const kids = [...page.children];
+    kids.forEach((el, i) => {
+      let top = el.offsetTop - base; const h = el.offsetHeight;
+      let target = null;
+      if (i > 0 && (force || (top + h > limit + 0.5 && top > pageTop + 0.5))) target = limit + 2 * M + GAP;
+      else if (i > 0 && top < pageTop - 0.5) target = pageTop;
+      if (target !== null) {
+        const m0 = parseFloat(getComputedStyle(el).marginTop) || 0;
+        let mt = target - top + m0;
+        const sel = `.paper.paged .page > :nth-child(${i + 1})`;
+        rules.push([sel, mt]); pagStyle.textContent = rules.map(([s, v]) => `${s}{margin-top:${v}px!important}`).join('');
+        top = el.offsetTop - base;
+        if (Math.abs(top - target) > 0.5) { mt += target - top; rules[rules.length - 1][1] = mt; pagStyle.textContent = rules.map(([s, v]) => `${s}{margin-top:${v}px!important}`).join(''); top = el.offsetTop - base; }
+        if (target > pageTop) { pageTop = target; limit = target + CH; }
+      }
+      let bottom = top + h;
+      while (bottom > limit + 0.5) { pageTop = limit + 2 * M + GAP; limit = pageTop + CH; } // sayfadan uzun blok
+      force = el.classList.contains('pb');
+    });
+    pages = Math.round((limit - CH) / (H + GAP)) + 1;
+    paper.style.minHeight = (pages * H + (pages - 1) * GAP) + 'px';
+    const pos = data.page.numbers;
+    queueMicrotask(updateStatus);
+    sheetsEl.innerHTML = Array.from({ length: pages }, (_, i) => `<div class="sheet" style="top:${i * (H + GAP)}px;height:${H}px">${i > 0 && data.header ? `<div class="hf-c top" style="left:${p.pml}px;right:${p.pml}px;top:${Math.max(12, M / 2 - 10)}px">${esc(data.header)}</div>` : ''}${i < pages - 1 && data.footer ? `<div class="hf-c bot" style="left:${p.pml}px;right:${p.pml}px;bottom:${Math.max(12, M / 2 - 10)}px">${esc(data.footer)}</div>` : ''}${pos && pos !== 'none' ? `<div class="pnum ${pos}" style="--m:${p.pml}px;--v:${Math.max(12, M / 2 - 10)}px">${i + 1} / ${pages}</div>` : ''}</div>`).join('');
+  }
+  const pageCount = () => pages;
+  page.addEventListener('load', e => { if (e.target.tagName === 'IMG') schedulePaginate(); }, true);
 
   // ----- Durum çubuğu -----
   function updateStatus() {
     const text = page.innerText.trim();
     const words = text ? text.split(/\s+/).length : 0;
-    const n = pageCount(), ph = currentPageCss().ph;
-    pmarks.innerHTML = Array.from({ length: n - 1 }, (_, i) => `<i style="top:${(i + 1) * ph}px"><span>Sayfa ${i + 2}</span></i>`).join('');
+    const n = pageCount();
     const changes = page.querySelectorAll('ins.trk,del.trk').length;
     status.innerHTML = `<span>Sayfa <b>${n}</b></span><span><b>${words.toLocaleString('tr-TR')}</b> sözcük</span><span>${text.replace(/\s/g, '').length.toLocaleString('tr-TR')} karakter</span>${data.comments.length ? `<span>💬 ${data.comments.length} yorum</span>` : ''}${changes ? `<span>✎ ${changes} değişiklik</span>` : ''}${data.track ? '<span style="color:#34d399">● İzleme açık</span>' : ''}<span>${data.page.size} ${data.page.orient === 'l' ? 'yatay' : 'dikey'}</span><span>Türkçe</span>`;
   }
@@ -404,7 +456,7 @@ export function Writer(ctx) {
     if (el && page.contains(el)) { const pt = Math.round(parseFloat(getComputedStyle(el).fontSize) * 0.75); if ([...sizeSel.options].some(o => +o.value === pt)) sizeSel.value = pt; }
   }
   let rafStatus = 0;
-  function onChange() { cancelAnimationFrame(rafStatus); rafStatus = requestAnimationFrame(() => { renumberFootnotes(); updateStatus(); }); ctx.changed(); }
+  function onChange() { cancelAnimationFrame(rafStatus); rafStatus = requestAnimationFrame(() => { renumberFootnotes(); updateStatus(); }); schedulePaginate(); ctx.changed(); }
 
   page.addEventListener('input', onChange);
   hdr.addEventListener('input', () => { data.header = hdr.textContent; applyPage(); ctx.changed(); });
@@ -433,6 +485,7 @@ export function Writer(ctx) {
   };
   document.addEventListener('keydown', keyHandler, true);
   applyPage();
+  document.fonts?.ready.then(() => page.isConnected && paginate());
   if (data.comments.length) { cpanel.hidden = false; renderComments(); }
   page.focus();
 
@@ -462,7 +515,7 @@ export function Writer(ctx) {
   }
 
   return {
-    serialize: () => ({ ...data, html: page.innerHTML, header: hdr.textContent, footer: ftr.textContent }),
-    destroy() { document.removeEventListener('selectionchange', selHandler); document.removeEventListener('keydown', keyHandler, true); printStyle.remove(); document.body.classList.remove('focus-mode'); },
+    serialize: () => ({ ...data, html: htmlOut(), header: hdr.textContent, footer: ftr.textContent }),
+    destroy() { document.removeEventListener('selectionchange', selHandler); document.removeEventListener('keydown', keyHandler, true); printStyle.remove(); pagStyle.remove(); clearTimeout(pagTimer); document.body.classList.remove('focus-mode'); },
   };
 }

@@ -1243,3 +1243,21 @@ dialog.mdl footer .spacer{flex:1}
 @media (max-height:780px) and (min-width:721px){.rail-items a span{display:none}.rail-items a{padding:9px 0}}
 .pay-t td:first-child,.pay-t th{white-space:nowrap}
 html[data-theme=light] .hello h1{background:linear-gradient(120deg,var(--ink) 35%,var(--accent) 75%,#d9468f);-webkit-background-clip:text;background-clip:text}
+/* Word: gerçek sayfa görünümü */
+.sheets{position:absolute;inset:0;pointer-events:none;z-index:0;display:none}
+.paper.paged{background:transparent!important;box-shadow:none!important}
+.paper.paged .sheets{display:block}
+.paper.paged .page{position:relative;z-index:1}
+.paper.paged .hf{z-index:2}
+.sheet{position:absolute;left:0;right:0;background:#fff;border-radius:3px;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.04)}
+html[data-theme=light] .sheet{box-shadow:0 8px 30px rgba(30,30,60,.12),0 0 0 1px rgba(0,0,0,.06)}
+.hf-c{position:absolute;font:9pt Calibri,Carlito,sans-serif;color:#777;white-space:pre-wrap;overflow:hidden}
+.hf-c.top{text-align:center}.hf-c.bot{text-align:center}
+.pnum{position:absolute;font:9pt Calibri,Carlito,sans-serif;color:#777}
+.pnum.bottom-center{bottom:var(--v);left:0;right:0;text-align:center}.pnum.bottom-right{bottom:var(--v);right:var(--m)}.pnum.top-right{top:var(--v);right:var(--m)}.pnum.bottom-left{bottom:var(--v);left:var(--m)}.pnum.top-center{top:var(--v);left:0;right:0;text-align:center}
+.paper.paged .page .pb{border:0;margin:0}.paper.paged .page .pb::after{display:none}
+@media print{.sheets{display:none!important}.paper.paged{background:#fff!important}}
+.page .mf{display:inline-block;padding:0 3px;margin:0 1px;border-radius:4px;background:#ede9fe;color:#5b21b6;font-weight:600;user-select:all;white-space:nowrap}
+.page .mf.pv{background:#dcfce7;color:#14532d;font-weight:inherit}
+.mm-info,.mm-nav{font:12px var(--mono);color:var(--muted);padding:0 6px;align-self:center;white-space:nowrap}
+@media print{.page .mf{background:none!important;color:inherit!important;padding:0;font-weight:inherit}}
