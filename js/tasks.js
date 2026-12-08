@@ -36,6 +36,7 @@ export async function refreshBadge() {
 let st = null;
 export function showTasks(root) {
   if (!st || st.root !== root) st = { root, view: localStorage.getItem('masa-ofis-task-view') || 'gunum', sel: null, showDone: false, q: '' };
+  const openId = sessionStorage.getItem('masa-ofis-open-task'); if (openId) { sessionStorage.removeItem('masa-ofis-open-task'); st.view = 'tumu'; st.sel = openId; st.showDone = true; }
   root.innerHTML = `
     <div class="tasks-app">
       <aside class="tk-side">

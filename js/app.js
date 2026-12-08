@@ -4,6 +4,7 @@ import { Sheet, sheetFromWorkbook, normalizeSheet } from './sheet.js';
 import { Slides } from './slides.js';
 import { initCloud, onCloud, scheduleSync, markDeleted } from './cloud.js';
 import { openGallery } from './templates.js';
+import { searchAll } from './search.js';
 import { snapshot, openHistory } from './versions.js';
 import { openShare, fetchShared, saveShared, sharedWithMe, rememberShared, forgetShared } from './share.js';
 import { showTasks, todayTasks, startTaskReminders, rerenderTasks, createTask } from './tasks.js';
@@ -400,16 +401,35 @@ async function openPalette(prefill = '') {
     ...noteFiles.map(f => ({ g: 'Notlar', t: f.title || 'Başlıksız not', k: f.title + ' not', c: 'var(--c-notes)', l: '✎', sub: relTime(f.updated), run: () => { sessionStorage.setItem('masa-ofis-open-note', f.id); location.hash = '#notlar'; if (!$('notes').hidden) showNotes($('notes'), f.id); } })),
     ...files.map(f => ({ g: 'Dosyalar', t: f.title, k: f.title, c: TYPE_INFO[f.type].color, l: TYPE_INFO[f.type].letter, sub: relTime(f.updated), run: () => openFile(f.id) })),
   ];
+  const opener = {
+    file: (id, q) => { openFile(id).then(() => setTimeout(() => { if (q && document.querySelector('.page')) { getSelection().removeAllRanges(); window.find?.(q.trim(), false, false, true); } }, 500)); },
+    note: id => { sessionStorage.setItem('masa-ofis-open-note', id); location.hash = '#notlar'; if (!$('notes').hidden) showNotes($('notes'), id); },
+    task: id => { sessionStorage.setItem('masa-ofis-open-task', id); if (location.hash === '#gorevler') showTasks($('tasks')); else location.hash = '#gorevler'; },
+    sticky: id => { sessionStorage.setItem('masa-ofis-open-sticky', id); if (location.hash === '#yapiskan') showStickies($('sticky'), id); else location.hash = '#yapiskan'; },
+    hash: h => { location.hash = h; },
+    mail: (id, prov) => openMessageById(id, prov),
+    pdf: id => { sessionStorage.setItem('masa-ofis-open-pdf', id); if (location.hash === '#pdf') showPdf($('pdf'), { createDoc: (title, html) => createFile('doc', title, { html }) }); else location.hash = '#pdf'; },
+  };
+  let found = [], seq = 0, sTimer = 0;
   const render = () => {
-    const q = palIn.value.trim().toLocaleLowerCase('tr');
-    palItems = actions.filter(a => !q || q.split(/\s+/).every(w => (a.k + ' ' + a.t).toLocaleLowerCase('tr').includes(w))).slice(0, 40);
+    const q = palIn.value.trim().toLocaleLowerCase('tr'), deep = q.length >= 2;
+    palItems = [...actions.filter(a => (!q || q.split(/\s+/).every(w => (a.k + ' ' + a.t).toLocaleLowerCase('tr').includes(w))) && !(deep && (a.g === 'Dosyalar' || a.g === 'Notlar'))).slice(0, deep ? 8 : 40), ...(deep ? found : [])];
     palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
     let g = '';
-    palList.innerHTML = palItems.length ? palItems.map((a, i) => (a.g !== g ? (g = a.g, `<li class="grp">${a.g}</li>`) : '') + `<li class="${i === palSel ? 'on' : ''}" data-i="${i}" role="option"><span class="ftype" style="--c:${a.c}">${esc(a.l)}</span>${esc(a.t)}${a.sub ? `<small>${a.sub}</small>` : ''}</li>`).join('') : '<li class="grp">Sonuç yok</li>';
+    palList.innerHTML = palItems.length ? palItems.map((a, i) => (a.g !== g ? (g = a.g, `<li class="grp">${esc(a.g)}</li>`) : '') + `<li class="${i === palSel ? 'on' : ''}${a.html ? ' rich' : ''}" data-i="${i}" role="option"><span class="ftype" style="--c:${a.c}">${esc(a.l)}</span>${a.html ? `<span class="pt"><b>${esc(a.t)}</b>${a.sub ? `<small>${a.sub}</small>` : ''}</span>` : `${esc(a.t)}${a.sub ? `<small>${a.sub}</small>` : ''}`}</li>`).join('') : `<li class="grp">${deep ? 'Aranıyor…' : 'Sonuç yok'}</li>`;
     palList.querySelector('li.on')?.scrollIntoView({ block: 'nearest' });
   };
-  palIn.value = prefill; palSel = 0; render();
-  palIn.oninput = () => { palSel = 0; render(); };
+  const deepSearch = () => {
+    clearTimeout(sTimer); const q = palIn.value.trim(), my = ++seq;
+    if (q.length < 2) { found = []; return render(); }
+    sTimer = setTimeout(async () => {
+      const r = await searchAll(q, opener, more => { if (my !== seq) return; found = [...found, ...more]; render(); });
+      if (my !== seq) return; found = r; render();
+      if (!r.length && !palItems.length) palList.innerHTML = '<li class="grp">Sonuç yok</li>';
+    }, 160);
+  };
+  palIn.value = prefill; palSel = 0; render(); if (prefill) deepSearch();
+  palIn.oninput = () => { palSel = 0; render(); deepSearch(); };
   palIn.onkeydown = e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); palSel = Math.min(palSel + 1, palItems.length - 1); render(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); palSel = Math.max(palSel - 1, 0); render(); }

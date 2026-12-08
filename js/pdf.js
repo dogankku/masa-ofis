@@ -35,8 +35,10 @@ let ctxApp = {};
 
 export async function showPdf(root, app = {}) {
   ctxApp = app;
-  if (W && W.root === root && root.querySelector('.pdf-ed')) return;
+  if (W && W.root === root && root.querySelector('.pdf-ed') && !sessionStorage.getItem('masa-ofis-open-pdf')) return;
   W = null;
+  const open = sessionStorage.getItem('masa-ofis-open-pdf');
+  if (open) { sessionStorage.removeItem('masa-ofis-open-pdf'); await libs(); return resumeWork(root, open); }
   renderLanding(root);
 }
 

@@ -1270,3 +1270,8 @@ html[data-theme=light] .sheet{box-shadow:0 8px 30px rgba(30,30,60,.12),0 0 0 1px
 .mbanner{position:absolute;left:50%;top:-34px;transform:translateX(-50%);white-space:nowrap;font:600 13px var(--font);color:var(--c-slides);pointer-events:none}
 .mgone{position:absolute;inset:0;pointer-events:none}
 .vp-bar{height:8px;border-radius:999px;background:var(--glass-2);overflow:hidden;margin:10px 0}.vp-bar i{display:block;height:100%;width:0;background:var(--grad);transition:width .2s}
+.palette li.rich{align-items:flex-start}
+.palette li .pt{display:flex;flex-direction:column;min-width:0;flex:1}
+.palette li .pt b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.palette li .pt small{margin:2px 0 0!important;font-size:12.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.palette mark{background:color-mix(in srgb,var(--accent) 35%,transparent);color:var(--ink);border-radius:3px;padding:0 1px}
