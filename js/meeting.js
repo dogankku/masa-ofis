@@ -79,7 +79,7 @@ export function startMeeting(onSaved) {
       if (tmp) { if (!interim) { interim = document.createElement('p'); interim.className = 'ml interim'; live.appendChild(interim); } interim.textContent = tmp; live.scrollTop = live.scrollHeight; }
       else { interim?.remove(); interim = null; }
     };
-    recog.onerror = e => { if (e.error === 'not-allowed') { toast('Mikrofon izni verilmedi'); } else if (e.error === 'network') toast('Yazıya dökme için internet gerekli (ses kaydı sürüyor)'); };
+    recog.onerror = e => { if (e.error === 'not-allowed') { toast('Mikrofon izni verilmedi'); } else if (e.error === 'network') toast(window.masaDesktop ? 'Masaüstü uygulamasında canlı yazıya dökme yok; ses kaydı sürüyor. Yazıya dökme için Masa Ofis’i Chrome ya da Edge’de aç.' : 'Yazıya dökme için internet gerekli (ses kaydı sürüyor)'); else if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') toast('Bu ortamda canlı yazıya dökme kullanılamıyor; ses kaydı sürüyor'); };
     recog.onend = () => { interim?.remove(); interim = null; if (running && !paused) setTimeout(startRecog, 250); }; // sessizlikte durursa yeniden başlat
     try { recog.start(); } catch {}
   }

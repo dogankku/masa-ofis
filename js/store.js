@@ -60,14 +60,31 @@ export const LIBS = {
   vendor: V(''),
 };
 
+// Android uygulamasında (Capacitor) tarayıcı indirmesi çalışmaz: dosyayı kaydedip paylaşım ekranını aç
+export const isNativeApp = () => !!window.Capacitor?.isNativePlatform?.();
+async function nativeSave(name, blob) {
+  const { Filesystem, Share } = window.Capacitor.Plugins;
+  const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+  const path = name.replace(/[\\/:*?"<>|]+/g, '_');
+  const { uri } = await Filesystem.writeFile({ path, data, directory: 'CACHE' });
+  try { await Share.share({ title: name, files: [uri], dialogTitle: 'Kaydet ya da paylaş' }); }
+  catch (e) { if (!/cancel/i.test(e?.message || '')) throw e; }
+}
 export function download(name, blob) {
   if (name instanceof Blob) [name, blob] = [blob, name]; // iki sıra da kabul edilir
+  if (isNativeApp() && window.Capacitor?.Plugins?.Filesystem) { nativeSave(name, blob).catch(e => toast('Dosya kaydedilemedi: ' + e.message)); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// Yazdırılabilir HTML: tarayıcıda yeni pencerede yazdır; Android uygulamasında dosya olarak paylaş
+export function printHtml(html, name = 'belge') {
+  if (isNativeApp()) { download(name.replace(/\.html?$/i, '') + '.html', new Blob([html.replace(/<script>onload=\(\)=>print\(\)<\/script>/, '')], { type: 'text/html' })); toast('Dosya paylaşılıyor · yazdırmak için Chrome ile aç'); return; }
+  const w = window.open('', '_blank'); if (!w) { toast('Açılır pencere engellendi'); return; }
+  w.document.write(html); w.document.close();
+}
 export function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('show');

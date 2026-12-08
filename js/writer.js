@@ -158,7 +158,7 @@ export function Writer(ctx) {
     finally { b.disabled = false; b.textContent = 'Word (.docx)'; }
   });
   action(actions, 'HTML', () => download(ctx.title() + '.html', new Blob([fullHtml()], { type: 'text/html' })));
-  action(actions, 'PDF / Yazdır', () => { stripCommentMarksForPrint(true); window.print(); stripCommentMarksForPrint(false); }, true);
+  action(actions, 'PDF / Yazdır', async () => { if ((await import('./store.js')).isNativeApp()) { toast('Android uygulamasında yazdırma yerine Word dosyası paylaşılıyor'); return download(ctx.title() + '.docx', await exportDocx({ ...data, header: hdr.textContent, footer: ftr.textContent }, htmlOut(), ctx.title())); } stripCommentMarksForPrint(true); window.print(); stripCommentMarksForPrint(false); }, true);
 
   // ===== Yardımcılar =====
   function currentPageCss() {

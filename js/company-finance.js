@@ -1,5 +1,5 @@
 // Şirket modülü — banka hesapları, hareketler, kartlar, faturalar
-import { esc, toast, uid, loadScript, LIBS, download } from './store.js';
+import { esc, toast, uid, loadScript, LIBS, download, printHtml } from './store.js';
 import { modal, confirmBox, popup } from './ui.js';
 import * as D from './company-data.js';
 
@@ -336,13 +336,11 @@ export function invoiceHTML(d, i, compactMail = false) {
 async function printInvoice(d, i) {
   const { createEvaluator } = await import('./formula.js');
   const words = createEvaluator(a => ({ A1: String(Math.round(D.invoiceTotal(i) * 100) / 100), B1: '=YAZIYLA(A1)' })[a])('B1');
-  const p = d.profile, w = window.open('', '_blank');
-  if (!w) { toast('Açılır pencere engellendi'); return; }
-  w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(i.no)}</title><style>body{font:14px/1.5 system-ui,sans-serif;color:#111;max-width:800px;margin:40px auto;padding:0 30px}h1{font-size:28px;margin:0}header{display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid #111;padding-bottom:16px;margin-bottom:20px}.meta{text-align:right}small{color:#555}.box{display:flex;justify-content:space-between;gap:20px;margin-bottom:10px}@media print{body{margin:0}}</style></head><body>
+  const p = d.profile;
+  printHtml(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(i.no)}</title><style>body{font:14px/1.5 system-ui,sans-serif;color:#111;max-width:800px;margin:40px auto;padding:0 30px}h1{font-size:28px;margin:0}header{display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid #111;padding-bottom:16px;margin-bottom:20px}.meta{text-align:right}small{color:#555}.box{display:flex;justify-content:space-between;gap:20px;margin-bottom:10px}@media print{body{margin:0}}</style></head><body>
     <header><div><h1>${esc(p.name)}</h1><small>${esc(p.legal || '')}<br>${esc(p.address || '')}<br>${esc(p.taxOffice ? p.taxOffice + ' V.D.' : '')} ${esc(p.vkn ? 'VKN: ' + p.vkn : '')}<br>${esc(p.phone || '')} ${esc(p.email || '')}</small></div>
     <div class="meta"><h1>FATURA</h1><b>${esc(i.no)}</b><br>Tarih: ${D.dateTR(i.issue, { day: '2-digit', month: '2-digit', year: 'numeric' })}<br>Vade: ${D.dateTR(i.due, { day: '2-digit', month: '2-digit', year: 'numeric' })}</div></header>
     <div class="box"><div><small>SAYIN</small><br><b>${esc(i.customer)}</b><br>${esc(i.email || '')}</div></div>
     ${invoiceHTML(d, i)}<p><b>Yalnız:</b> <i>${esc(words)}</i></p>${i.note ? `<p>${esc(i.note)}</p>` : ''}<p><small>Ödeme: ${esc(p.iban || '')}</small></p>
-    <p style="margin-top:40px"><small>Bu belge bilgi amaçlıdır; resmi e-Fatura/e-Arşiv faturası yerine geçmez.</small></p><script>onload=()=>print()<\/script></body></html>`);
-  w.document.close();
+    <p style="margin-top:40px"><small>Bu belge bilgi amaçlıdır; resmi e-Fatura/e-Arşiv faturası yerine geçmez.</small></p><script>onload=()=>print()<\/script></body></html>`, i.no);
 }

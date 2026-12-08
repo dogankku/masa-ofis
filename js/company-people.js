@@ -1,5 +1,5 @@
 // Şirket modülü — ekip, izinler, organizasyon şeması, bordro
-import { esc, toast, uid, loadScript, LIBS, download } from './store.js';
+import { esc, toast, uid, loadScript, LIBS, download, printHtml } from './store.js';
 import { modal, confirmBox, popup } from './ui.js';
 import * as D from './company-data.js';
 import { undoable } from './company-finance.js';
@@ -186,11 +186,9 @@ export function renderPayroll({ d, body, mutate }) {
   };
 }
 function slip(d, run, l) {
-  const w = window.open('', '_blank'); if (!w) { toast('Açılır pencere engellendi'); return; }
   const p = D.personOf(d, l.personId) || {}, R = (a, b) => `<tr><td>${a}</td><td style="text-align:right">${D.money(b)}</td></tr>`;
-  w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Ücret pusulası – ${esc(l.name)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;color:#111}table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #e5e7eb}h1{font-size:22px;margin:0}small{color:#555}</style></head><body>
+  printHtml(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Ücret pusulası – ${esc(l.name)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;color:#111}table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #e5e7eb}h1{font-size:22px;margin:0}small{color:#555}</style></head><body>
     <h1>Ücret pusulası</h1><small>${esc(d.profile.legal || d.profile.name)} · ${D.monthName(run.period)}</small><p><b>${esc(l.name)}</b><br>${esc(p.role || '')}${p.start ? ' · İşe giriş: ' + D.dateTR(p.start) : ''}</p>
     <table>${R('Brüt ücret', l.gross)}${R('SGK işçi payı', -l.sgkW)}${R('İşsizlik sigortası işçi payı', -l.unempW)}${R('Gelir vergisi (istisna sonrası)', -l.gv)}${R('Damga vergisi (istisna sonrası)', -l.dv)}<tr><td><b>Net ödenen</b></td><td style="text-align:right"><b>${D.money(l.net)}</b></td></tr></table>
-    <p><small>Bu pusula Masa Ofis'te tahmini olarak hesaplanmıştır; resmi bordro yerine geçmez.</small></p><script>onload=()=>print()<\/script></body></html>`);
-  w.document.close();
+    <p><small>Bu pusula Masa Ofis'te tahmini olarak hesaplanmıştır; resmi bordro yerine geçmez.</small></p><script>onload=()=>print()<\/script></body></html>`, `Ucret pusulasi - ${l.name}`);
 }

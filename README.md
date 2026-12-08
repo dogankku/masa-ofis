@@ -89,3 +89,15 @@ GitHub Pages'e doğrudan konabilir.
 - **Tek gelen kutusu** (Mesajlar › Tümü): bağlı e-posta hesapları, Telegram sohbetleri ve gönderilen WhatsApp/X mesajları tek listede.
 - **Belge tarayıcı** (PDF › Belge tara): kamera ya da fotoğraf, otomatik kenar bulma, perspektif düzeltme, belge/gri/siyah-beyaz filtre, çok sayfa, isteğe bağlı OCR.
 - **PDF e-imza kaydı:** imzalı PDF'in sonuna imza kayıt sayfası, doğrulama kodu ve SHA-256 parmak izi; herkese açık doğrulama sayfası `dogrula.html`. Basit elektronik imzadır; 5070 sayılı Kanun'daki güvenli e-imza yerine geçmez.
+
+## v1.0 — Masaüstü ve Android uygulamaları
+- **Masaüstü (Electron)** — `desktop/`: Windows (kurulum + taşınabilir), macOS (.dmg), Linux (AppImage, .deb). Türkçe menü, pencere boyutu hatırlama, kamera/mikrofon/bildirim izinleri, İndirilenler klasörüne kaydetme, dış bağlantıları tarayıcıda açma, internetsiz açılışta bilgilendirme ekranı. Yayındaki web uygulamasını açar; güncellemeler kendiliğinden gelir, ilk açılıştan sonra internetsiz çalışır.
+- **Android (Capacitor)** — `mobile/`: APK ve Google Play için AAB. Kamera, mikrofon; indirilen dosyalar “Kaydet ya da paylaş” ekranıyla telefona kaydedilir.
+- **Otomatik derleme** — `.github/workflows/release.yml`: `git tag v1.0.0 && git push origin v1.0.0` ile tüm paketler derlenip GitHub Releases'a eklenir.
+- Android imzalı sürüm için depo ayarlarına (Settings › Secrets › Actions) şunları ekleyin: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Eklenmezse test (debug) APK'sı üretilir.
+
+### Uygulamalardaki sınırlar
+- Canlı toplantı yazıya dökme masaüstü ve Android uygulamalarında çalışmaz (ses kaydı çalışır); Chrome/Edge'de web sürümünde çalışır.
+- Google, uygulama içinden girişe izin vermediği için Gmail Android uygulamasında bağlanamaz; telefonda web sürümünü kullanın. Outlook çalışır.
+- Android'de yazdırma yerine dosya paylaşılır (Word/PowerPoint/HTML).
+- Paketler kod imzası olmadan derlenir: Windows SmartScreen ve macOS Gatekeeper ilk açılışta uyarı gösterir.

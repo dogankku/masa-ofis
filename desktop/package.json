@@ -1,0 +1,94 @@
+{
+  "name": "masa-ofis-desktop",
+  "productName": "Masa Ofis",
+  "version": "1.0.0",
+  "description": "Masa Ofis masaüstü uygulaması — belge, tablo, sunum, PDF, e-posta ve şirket paneli",
+  "main": "main.js",
+  "author": "dogankku",
+  "license": "UNLICENSED",
+  "homepage": "https://dogankku.github.io/masa-ofis/",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.dogankku.masaofis",
+    "productName": "Masa Ofis",
+    "copyright": "© 2026 Masa Ofis",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "artifactName": "MasaOfis-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Masa Ofis",
+      "language": "1055"
+    },
+    "portable": {
+      "artifactName": "MasaOfis-${version}-tasinabilir.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Belge taramak ve sunumlara görüntü eklemek için kamera kullanılır.",
+        "NSMicrophoneUsageDescription": "Toplantıları kaydedip yazıya dökmek için mikrofon kullanılır."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "maintainer": "dogankku <dogankku@users.noreply.github.com>"
+    },
+    "publish": null
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dogankku/masa-ofis.git"
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "Masa Ofis",
   "short_name": "Masa Ofis",
-  "description": "Belge, tablo ve sunum — tarayıcıda, çevrimdışı çalışan ofis paketi",
+  "description": "Belge, tablo, sunum, PDF, e-posta, takvim, görevler ve şirket paneli — çevrimdışı çalışan ofis paketi",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -9,6 +9,46 @@
   "theme_color": "#0a0b0f",
   "lang": "tr",
   "icons": [
-    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "./",
+  "categories": [
+    "productivity",
+    "business"
+  ],
+  "shortcuts": [
+    {
+      "name": "Yeni belge",
+      "url": "./#belgeler"
+    },
+    {
+      "name": "Posta",
+      "url": "./#posta"
+    },
+    {
+      "name": "Görevler",
+      "url": "./#gorevler"
+    },
+    {
+      "name": "Şirket paneli",
+      "url": "./#sirket"
+    }
   ]
 }

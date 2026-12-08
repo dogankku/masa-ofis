@@ -340,8 +340,9 @@ export function Slides(ctx) {
   }
 
   // ----- PDF (yazdır) -----
-  function exportPdf() {
+  async function exportPdf() {
     stopEditing();
+    if ((await import('./store.js')).isNativeApp()) { toast('Android uygulamasında PDF yerine PowerPoint dosyası paylaşılıyor'); return exportPptx(); }
     const box = document.createElement('div'); box.className = 'print-slides';
     box.innerHTML = data.slides.filter(s => !s.hidden).map(s => `<div class="pslide" style="background:${s.bg}">${slideHTML(s, false)}</div>`).join('');
     const ps = document.createElement('style'); ps.textContent = '@media print{@page{size:960px 540px;margin:0}}';

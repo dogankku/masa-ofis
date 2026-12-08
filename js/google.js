@@ -17,6 +17,7 @@ const emit = () => listeners.forEach(f => f(gConnected()));
 
 export function gConnect(returnTo = '#posta', hint = '') {
   if (!gClientId()) throw new Error('Önce Google istemci kimliğini (client ID) girin');
+  if (window.Capacitor?.isNativePlatform?.()) throw new Error('Google, uygulama içinden girişe izin vermiyor. Gmail’i telefonda Chrome’dan Masa Ofis web sürümüyle (dogankku.github.io/masa-ofis) bağlayabilirsin.');
   const state = crypto.getRandomValues(new Uint32Array(4)).join('-');
   sessionStorage.setItem(K_PENDING, JSON.stringify({ state, returnTo }));
   const q = new URLSearchParams({ client_id: gClientId(), redirect_uri: gRedirectUri(), response_type: 'token', scope: SCOPES, include_granted_scopes: 'true', state, prompt: hint ? 'none' : 'select_account', ...(hint ? { login_hint: hint } : {}) });

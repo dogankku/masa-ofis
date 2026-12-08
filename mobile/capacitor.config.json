@@ -1,0 +1,14 @@
+{
+  "appId": "com.dogankku.masaofis",
+  "appName": "Masa Ofis",
+  "webDir": "www",
+  "server": {
+    "url": "https://dogankku.github.io/masa-ofis/",
+    "androidScheme": "https",
+    "allowNavigation": ["dogankku.github.io", "login.microsoftonline.com", "login.live.com", "account.live.com", "*.supabase.co"]
+  },
+  "android": {
+    "backgroundColor": "#0a0b0f",
+    "allowMixedContent": false
+  }
+}
