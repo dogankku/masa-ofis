@@ -90,9 +90,10 @@ export function modal(title, fields = [], { ok = 'Tamam', cancel = 'Vazgeç', te
       if (f.type === 'checkbox') { lab.classList.add('chk'); lab.prepend(el); } else lab.append(el);
       box.appendChild(lab);
     }
+    const prevFocus = document.activeElement;
     document.body.appendChild(d); d.showModal();
     d.querySelector('input,select,textarea')?.focus();
-    const done = v => { d.close(); d.remove(); resolve(v); };
+    const done = v => { d.close(); d.remove(); if (prevFocus?.isConnected) { prevFocus.blur?.(); prevFocus.focus?.({ preventScroll: true }); } resolve(v); };
     d.querySelector('[data-c]').onclick = () => done(null);
     d.addEventListener('cancel', e => { e.preventDefault(); done(null); });
     d.querySelector('form').onsubmit = e => {

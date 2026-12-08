@@ -68,6 +68,7 @@ export function Sheet(ctx) {
   const mergeAt = (r, c) => S.merges.map(rangeOf).find(b => inBox(b, r, c));
 
   function buildGrid() {
+    body.classList.toggle('protected', !!S.protect); try { protUI?.(); } catch {}
     let h = `<colgroup><col style="width:${HEAD_W}px">${Array.from({ length: S.cols }, (_, c) => `<col style="width:${colW(c)}px">`).join('')}</colgroup><thead><tr><th class="corner"></th>`;
     for (let c = 0; c < S.cols; c++) h += `<th data-col="${c}">${colName(c)}<span class="rsz"></span></th>`;
     h += '</tr></thead><tbody>';
@@ -111,7 +112,7 @@ export function Sheet(ctx) {
   function recalc() {
     ev = createEvaluator((a, sh) => { const s = sh ? data.sheets.find(x => x.name.toLocaleLowerCase('tr') === sh.toLocaleLowerCase('tr')) : S; return s?.cells[a]; });
     for (const cell of table.querySelectorAll('td[data-filled]')) {
-      cell.textContent = ''; cell.classList.remove('num', 'err', 'wrapc');
+      cell.textContent = ''; cell.classList.remove('num', 'err', 'wrapc', 'unl'); cell.removeAttribute('data-icon'); cell.style.removeProperty('--ic');
       STYLE_PROPS.forEach(p => cell.style.removeProperty(p));
       cell.removeAttribute('data-filled');
     }
@@ -120,7 +121,10 @@ export function Sheet(ctx) {
     for (const x of cfs) {
       const vs = [];
       for (let r = x.box.r1; r <= Math.min(x.box.r2, S.rows - 1); r++) for (let c = x.box.c1; c <= Math.min(x.box.c2, S.cols - 1); c++) { const a = addr(r, c); if (S.cells[a] === undefined) continue; keys.add(a); const v = val(a); if (typeof v === 'number') vs.push(v); }
-      x.min = Math.min(...vs); x.max = Math.max(...vs);
+      x.min = Math.min(...vs); x.max = Math.max(...vs); x.vs = vs;
+      const sorted = [...vs].sort((p, q) => p - q), N = Math.max(1, parseInt(x.rule.a) || 10);
+      x.avg = vs.length ? vs.reduce((p, q) => p + q, 0) / vs.length : 0;
+      x.topT = sorted[Math.max(0, sorted.length - N)]; x.botT = sorted[Math.min(sorted.length - 1, N - 1)];
     }
     for (const k of keys) {
       const p = parseRef(k); if (!p) continue;
@@ -132,6 +136,7 @@ export function Sheet(ctx) {
       if (typeof v === 'number') cell.classList.add('num');
       if (v instanceof FormulaError) cell.classList.add('err');
       if (st.wrap) cell.classList.add('wrapc');
+      if (st.unlock && S.protect) cell.classList.add('unl');
       const css = {};
       if (st.b) css['font-weight'] = '700'; if (st.i) css['font-style'] = 'italic'; if (st.u) css['text-decoration'] = 'underline';
       if (st.fs) css['font-size'] = st.fs + 'px'; if (st.align) css['text-align'] = st.align; if (st.color) css.color = st.color; if (st.bg) css.background = st.bg;
@@ -145,8 +150,18 @@ export function Sheet(ctx) {
         else if (R.type === 'eq') hit = n !== null ? n === a : String(v).toLocaleLowerCase('tr') === String(R.a).toLocaleLowerCase('tr');
         else if (R.type === 'contains') hit = String(v).toLocaleLowerCase('tr').includes(String(R.a).toLocaleLowerCase('tr'));
         else if (R.type === 'dup') { let cnt = 0; for (let r = x.box.r1; r <= x.box.r2 && cnt < 2; r++) for (let c = x.box.c1; c <= x.box.c2; c++) if (S.cells[addr(r, c)] !== undefined && val(addr(r, c)) === v) cnt++; hit = cnt > 1; }
-        else if (R.type === 'scale' && n !== null && x.max > x.min) { const t = (n - x.min) / (x.max - x.min); css.background = t < .5 ? mix('#e5484d', '#f5c518', t * 2) : mix('#f5c518', '#30a46c', (t - .5) * 2); css.color = '#111'; }
-        else if (R.type === 'bar' && n !== null && x.max > 0) { const t = Math.max(0, n) / x.max * 100; css.background = `linear-gradient(90deg,${R.color}aa ${t}%,transparent ${t}%)`; }
+        else if ((R.type === 'scale' || R.type === 'scale-r') && n !== null && x.max > x.min) { let t = (n - x.min) / (x.max - x.min); if (R.type === 'scale-r') t = 1 - t; css.background = t < .5 ? mix('#e5484d', '#f5c518', t * 2) : mix('#f5c518', '#30a46c', (t - .5) * 2); css.color = '#111'; }
+        else if (R.type === 'scale2' && n !== null && x.max > x.min) { const t = (n - x.min) / (x.max - x.min); css.background = mix('#ffffff', R.color, t); css.color = '#111'; }
+        else if (R.type === 'bar' && n !== null) {
+          const lo = Math.min(0, x.min), hi = Math.max(0, x.max), span = hi - lo || 1, zero = -lo / span * 100;
+          const from = n >= 0 ? zero : zero + n / span * 100, to = n >= 0 ? zero + n / span * 100 : zero, col = n >= 0 ? R.color : '#e5484d';
+          css.background = `linear-gradient(90deg,transparent ${from}%,${col}99 ${from}%,${col}55 ${to}%,transparent ${to}%)`;
+        }
+        else if (R.type === 'icons' && n !== null && x.max > x.min) { const t = (n - x.min) / (x.max - x.min); cell.dataset.icon = t >= 2 / 3 ? '▲' : t >= 1 / 3 ? '▶' : '▼'; cell.style.setProperty('--ic', t >= 2 / 3 ? '#30a46c' : t >= 1 / 3 ? '#f5a524' : '#e5484d'); }
+        else if (R.type === 'top') hit = n !== null && n >= x.topT;
+        else if (R.type === 'bottom') hit = n !== null && n <= x.botT;
+        else if (R.type === 'above') hit = n !== null && n > x.avg;
+        else if (R.type === 'below') hit = n !== null && n < x.avg;
         if (hit) { css.background = R.color + '40'; css.color = R.color; css['font-weight'] = '600'; }
       }
       for (const [prop, value] of Object.entries(css)) cell.style.setProperty(prop, value);
@@ -231,7 +246,7 @@ export function Sheet(ctx) {
     if (vals.length > 1) {
       const sum = vals.reduce((x, y) => x + y, 0);
       status.innerHTML = `<span>Toplam: <b>${formatValue(sum)}</b></span><span>Ortalama: <b>${formatValue(Math.round(sum / vals.length * 1e4) / 1e4)}</b></span><span>Sayı: ${count}</span><span>Min: ${formatValue(Math.min(...vals))}</span><span>Maks: ${formatValue(Math.max(...vals))}</span>`;
-    } else status.innerHTML = `<span><b>${esc(S.name)}</b></span><span>${Object.keys(S.cells).length} dolu hücre</span>${S.freeze.r || S.freeze.c ? '<span>❄ Bölmeler donduruldu</span>' : ''}${S.filter ? '<span>▾ Filtre açık</span>' : ''}<span>Başka sayfaya başvuru: Sayfa2!A1</span>`;
+    } else status.innerHTML = `<span><b>${esc(S.name)}</b></span><span>${Object.keys(S.cells).length} dolu hücre</span>${S.freeze.r || S.freeze.c ? '<span>❄ Bölmeler donduruldu</span>' : ''}${S.filter ? '<span>▾ Filtre açık</span>' : ''}${S.protect ? '<span>🔒 Korumalı</span>' : ''}<span>Başka sayfaya başvuru: Sayfa2!A1</span>`;
   }
 
   // ----- Değişiklik / geri alma -----
@@ -245,11 +260,30 @@ export function Sheet(ctx) {
     buildGrid(); ctx.changed();
   }
   function setCell(a, raw) { if (raw === '' || raw == null) delete S.cells[a]; else S.cells[a] = raw; }
-  function commit(fn, rebuild = false) { snapshot(); fn(); rebuild ? buildGrid() : (applyLayout(), recalc()); ctx.changed(); }
+  function commit(fn, rebuild = false) {
+    if (!S.protect || protectOff) { snapshot(); fn(); rebuild ? buildGrid() : (applyLayout(), recalc()); ctx.changed(); return; }
+    // Korumalı sayfa: değişikliği uygula, kilitli hücreye ya da yapıya dokunduysa geri al
+    const pre = snap(), oldS = JSON.parse(JSON.stringify(S));
+    fn();
+    const why = violation(oldS, S);
+    if (why) { const s = JSON.parse(pre); data.sheets = s.sheets; S = data.sheets[data.active]; buildGrid(); toast('🔒 Sayfa korumalı: ' + why); return; }
+    undo.push(pre); if (undo.length > 80) undo.shift(); redo.length = 0;
+    rebuild ? buildGrid() : (applyLayout(), recalc()); ctx.changed();
+  }
+  let protectOff = false, protUI = null;
+  const isLocked = a => !!S.protect && !(S.styles[a] || {}).unlock;
+  function violation(o, n) {
+    const strip = x => JSON.stringify({ ...x, cells: 0, styles: 0, filter: n.protect?.filter ? 0 : x.filter, notes: x.notes });
+    if (strip(o) !== strip(n)) return 'satır, sütun, grafik ve sayfa yapısı değiştirilemez';
+    for (const a of new Set([...Object.keys(o.cells), ...Object.keys(n.cells)])) if (o.cells[a] !== n.cells[a] && !(o.styles[a] || {}).unlock) return `${a} kilitli`;
+    for (const a of new Set([...Object.keys(o.styles), ...Object.keys(n.styles)])) if (JSON.stringify(o.styles[a]) !== JSON.stringify(n.styles[a])) return 'biçimlendirme kapalı';
+    return null;
+  }
 
   // ----- Hücre düzenleme -----
   function startEdit(initial) {
     if (editing) return;
+    if (isLocked(addr(active.r, active.c))) { toast('🔒 Bu hücre korumalı. Gözden Geçir › Korumayı kaldır'); return; }
     const cell = td(active.r, active.c);
     const a = addr(active.r, active.c);
     const original = S.cells[a] ?? '';
@@ -276,7 +310,9 @@ export function Sheet(ctx) {
     if (save && v !== original) commit(() => setCell(a, v)); else recalc();
     focusGrid();
   }
-  function focusGrid() { sink.focus({ preventScroll: true }); }
+  function focusGrid() { if (document.activeElement === sink && !sinkOk) sink.blur(); sinkOk = true; sink.focus({ preventScroll: true }); }
+  let sinkOk = true;
+  sink.addEventListener('blur', () => { sinkOk = false; });
   function enterMove(up) { const c = tabStart ?? active.c; tabStart = null; select_(active.r + (up ? -1 : 1), up ? active.c : c); }
   function tabMove(back) { if (tabStart === null) tabStart = active.c; select_(active.r, active.c + (back ? -1 : 1)); }
 
@@ -511,7 +547,7 @@ export function Sheet(ctx) {
   async function addCF() {
     const v = await modal('Koşullu biçimlendirme', [
       { name: 'range', label: 'Aralık', value: rangeStr() },
-      { name: 'type', label: 'Kural', type: 'select', options: [['gt', 'Büyüktür'], ['lt', 'Küçüktür'], ['between', 'Arasında'], ['eq', 'Eşittir'], ['contains', 'Metin içerir'], ['dup', 'Yinelenen değerler'], ['scale', 'Renk ölçeği (kırmızı → yeşil)'], ['bar', 'Veri çubukları']] },
+      { name: 'type', label: 'Kural', type: 'select', options: [['gt', 'Büyüktür'], ['lt', 'Küçüktür'], ['between', 'Arasında'], ['eq', 'Eşittir'], ['contains', 'Metin içerir'], ['dup', 'Yinelenen değerler'], ['top', 'En büyük N değer (Değer = N)'], ['bottom', 'En küçük N değer (Değer = N)'], ['above', 'Ortalamanın üstü'], ['below', 'Ortalamanın altı'], ['scale', 'Renk ölçeği: düşük kırmızı → yüksek yeşil'], ['scale-r', 'Renk ölçeği: düşük yeşil → yüksek kırmızı'], ['scale2', 'Renk ölçeği: beyaz → seçili renk'], ['bar', 'Veri çubukları (eksiler kırmızı)'], ['icons', 'Simge kümesi ▲ ▶ ▼']] },
       { name: 'a', label: 'Değer', placeholder: 'ör. 100' }, { name: 'b', label: 'İkinci değer (yalnızca “Arasında” için)' },
       { name: 'color', label: 'Renk', type: 'select', options: [['#e5484d', 'Kırmızı'], ['#30a46c', 'Yeşil'], ['#f5a524', 'Turuncu'], ['#3e63dd', 'Mavi'], ['#8e4ec6', 'Mor']] },
     ], { ok: 'Kuralı ekle' });
@@ -522,7 +558,7 @@ export function Sheet(ctx) {
   }
   function manageCF(anchorEl) {
     if (!S.cf.length) { toast('Bu sayfada kural yok'); return; }
-    const names = { gt: '>', lt: '<', between: 'arasında', eq: '=', contains: 'içerir', dup: 'yinelenen', scale: 'renk ölçeği', bar: 'veri çubuğu' };
+    const names = { gt: '>', lt: '<', between: 'arasında', eq: '=', contains: 'içerir', dup: 'yinelenen', scale: 'renk ölçeği', 'scale-r': 'ters renk ölçeği', scale2: 'tek renk ölçeği', bar: 'veri çubuğu', icons: 'simgeler', top: 'en büyük', bottom: 'en küçük', above: 'ortalama üstü', below: 'ortalama altı' };
     popup(anchorEl, [...S.cf.map((x, i) => ({ label: `🗑 ${x.range} · ${names[x.type]} ${esc(x.a || '')}`, run: () => commit(() => S.cf.splice(i, 1)) })), '-', { label: 'Tüm kuralları temizle', run: () => commit(() => { S.cf = []; }) }]);
   }
 
@@ -827,6 +863,34 @@ export function Sheet(ctx) {
   button(g, '📝 Not ekle/düzenle', 'Seçili hücreye not', editNote, 'wide-btn');
   button(g, '🗑 Notu sil', 'Seçili hücrenin notunu sil', () => { const a = addr(active.r, active.c); if (S.notes[a]) commit(() => { delete S.notes[a]; }); }, 'wide-btn');
   button(g, '👁 Tüm notları göster', 'Notları hücrelerin yanında göster', () => body.classList.toggle('show-notes'), 'wide-btn');
+  g = group(RB['Gözden Geçir'], 'Koruma');
+  const protBtn = button(g, '🔒 Sayfayı koru', 'Hücreleri ve sayfa yapısını değişikliğe kapat', toggleProtect, 'wide-btn');
+  button(g, '🔓 Seçili hücrelerin kilidini aç', 'Koruma açıkken bile düzenlenebilecek hücreleri belirle (form alanları gibi)', toggleUnlock, 'wide-btn');
+  protUI = () => refreshProt();
+  const refreshProt = () => { protBtn.innerHTML = S.protect ? '🔓 Korumayı kaldır' : '🔒 Sayfayı koru'; protBtn.classList.toggle('on', !!S.protect); body.classList.toggle('protected', !!S.protect); };
+  const hashPw = async (pw, salt) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + pw)))].map(b => b.toString(16).padStart(2, '0')).join('');
+  async function toggleProtect() {
+    if (S.protect) {
+      if (S.protect.hash) {
+        const v = await modal('Korumayı kaldır', [{ name: 'pw', label: 'Şifre', type: 'password' }], { ok: 'Kaldır' }); if (!v) return;
+        if (await hashPw(v.pw, S.protect.salt) !== S.protect.hash) { toast('Şifre yanlış'); return; }
+      }
+      protectOff = true; commit(() => { delete S.protect; }); protectOff = false; refreshProt(); toast('Sayfa koruması kaldırıldı'); return;
+    }
+    const v = await modal(`“${S.name}” sayfasını koru`, [{ name: 'pw', label: 'Şifre (isteğe bağlı)', type: 'password' }, { name: 'pw2', label: 'Şifre tekrar', type: 'password' }, { name: 'filter', label: 'Filtre ve sıralamaya izin ver', type: 'checkbox', value: true }],
+      { ok: 'Koru', text: 'Kilitli hücreler, biçimlendirme ve sayfa yapısı değiştirilemez. Kilidini önceden açtığın hücreler düzenlenebilir kalır. Not: Bu koruma kazara değişikliği önler; dosyayı şifreleme yerine geçmez.' });
+    if (!v) return;
+    if (v.pw !== v.pw2) { toast('Şifreler aynı değil'); return; }
+    const salt = Math.random().toString(36).slice(2);
+    const prot = { filter: v.filter, ...(v.pw ? { salt, hash: await hashPw(v.pw, salt) } : {}) };
+    protectOff = true; commit(() => { S.protect = prot; }); protectOff = false; refreshProt();
+    toast('🔒 Sayfa korundu');
+  }
+  function toggleUnlock() {
+    if (S.protect) { toast('Önce korumayı kaldır'); return; }
+    const a0 = addr(active.r, active.c), on = !(S.styles[a0] || {}).unlock;
+    setStyle('unlock', on ? 1 : undefined); toast(on ? 'Seçili hücrelerin kilidi açık (koruma açılınca düzenlenebilir)' : 'Seçili hücreler yeniden kilitli');
+  }
   g = group(RB['Görünüm'], 'Bölmeleri dondur');
   button(g, '❄ Bölmeleri dondur', 'Seçili hücrenin üstü ve solu sabit kalır', () => toggleFreeze('here'), 'wide-btn');
   button(g, '❄ Üst satır', 'Üst satırı dondur', () => toggleFreeze('row'), 'wide-btn');
