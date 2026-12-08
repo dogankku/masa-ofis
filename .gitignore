@@ -1,0 +1,7 @@
+
+# Lisans gizli anahtarı ve üretilen lisans dosyaları — ASLA yüklenmez
+*.lic
+keygen.js
+keygen.html
+priv*.b64
+*private*.pem

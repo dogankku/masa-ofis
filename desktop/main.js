@@ -1,9 +1,12 @@
 // Masa Ofis — masaüstü uygulaması (Windows, macOS, Linux)
 // Uygulama, yayındaki Masa Ofis'i açar: içerik güncellemeleri kendiliğinden gelir,
 // ilk açılıştan sonra hizmet çalışanı (service worker) sayesinde internetsiz de çalışır.
-const { app, BrowserWindow, Menu, shell, session, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, dialog, nativeTheme, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
+let lic = null; try { lic = require('./license'); } catch (e) { /* lisans modülü yoksa uygulama yine açılır */ }
+const activateFile = () => path.join(__dirname, 'activate.html');
+let trialOk = true; // bu açılış için deneme/lisans durumu
 
 const APP_URL = process.env.MASA_OFIS_URL || 'https://dogankku.github.io/masa-ofis/'; // geliştirme için değiştirilebilir
 const APP_ORIGIN = new URL(APP_URL).origin;
@@ -22,6 +25,20 @@ const saveState = () => { if (!win || win.isDestroyed()) return; try { fs.writeF
 
 function go(hash) { if (win) { win.show(); win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`).catch(() => {}); } }
 
+let licWin = null;
+function openActivateWindow() {
+  if (licWin && !licWin.isDestroyed()) { licWin.focus(); return; }
+  licWin = new BrowserWindow({
+    width: 600, height: 640, parent: win || undefined, modal: !!win, resizable: false, minimizable: false,
+    title: 'Masa Ofis — Lisans', backgroundColor: '#0a0b0f', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  licWin.setMenuBarVisibility(false);
+  licWin.loadFile(activateFile());
+  licWin.on('closed', () => { licWin = null; });
+}
+
 function createWindow() {
   const st = loadState();
   win = new BrowserWindow({
@@ -35,7 +52,9 @@ function createWindow() {
   ['resize', 'move', 'close'].forEach(e => win.on(e, saveState));
   win.webContents.session.setSpellCheckerLanguages(['tr', 'en-US']);
 
-  win.loadURL(APP_URL);
+  // Lisans kapısı: lisanslıysa ya da deneme sürüyorsa uygulamayı aç; deneme dolduysa etkinleştirme ekranı
+  if (!trialOk) win.loadFile(activateFile());
+  else win.loadURL(APP_URL);
   // İlk açılışta internet yoksa (önbellek de yoksa) bilgilendirme ekranı
   win.webContents.on('did-fail-load', (_e, code, _desc, url, isMain) => {
     if (isMain && code !== -3 && isApp(url)) win.loadFile(path.join(__dirname, 'offline.html'), { query: { u: APP_URL } });
@@ -80,6 +99,8 @@ function buildMenu() {
       { label: 'Masa Ofis tanıtım sayfası', click: () => shell.openExternal(APP_URL + 'tanitim/') },
       { label: 'İmza doğrulama', click: () => shell.openExternal(APP_URL + 'dogrula.html') },
       { type: 'separator' },
+      { label: 'Lisans / Etkinleştirme…', click: () => openActivateWindow() },
+      { type: 'separator' },
       { label: `Sürüm ${app.getVersion()}`, enabled: false },
     ] },
   ];
@@ -99,8 +120,47 @@ app.whenReady().then(() => {
       if (state === 'completed' && win) win.webContents.executeJavaScript(`document.getElementById('toast') && (document.getElementById('toast').textContent = ${JSON.stringify('Kaydedildi: ' + path.basename(item.getSavePath()))}, document.getElementById('toast').classList.add('show'), setTimeout(() => document.getElementById('toast').classList.remove('show'), 3000))`).catch(() => {});
     });
   });
+  // Lisans / deneme denetimi (bu açılışı sayar)
+  let licInfo = { ok: true, licensed: false, left: lic ? lic.FREE_USES : Infinity };
+  if (lic) { try { licInfo = lic.checkAndCount(); } catch {} }
+  trialOk = licInfo.ok;
+
+  // Etkinleştirme ekranından gelen çağrılar
+  ipcMain.handle('lic:status', () => { try { return lic ? lic.status() : { licensed: true, left: Infinity, free: 0, hwid: '—' }; } catch { return { licensed: true, left: Infinity, free: 0, hwid: '—' }; } });
+  ipcMain.handle('lic:activate', (_e, key) => {
+    try {
+      const r = lic ? lic.activate(key) : { ok: true };
+      if (r.ok) {
+        trialOk = true;
+        // Ana pencere etkinleştirme ekranındaysa (deneme dolmuştu) uygulamayı yükle
+        if (win && !win.isDestroyed() && (win.webContents.getURL() || '').startsWith('file:')) win.loadURL(APP_URL);
+        // Menüden açılan ayrı lisans penceresi varsa kapat
+        if (licWin && !licWin.isDestroyed()) setTimeout(() => { try { licWin.close(); } catch {} }, 900);
+      }
+      return r;
+    } catch (e) { return { ok: false, reason: String(e?.message || e) }; }
+  });
+  ipcMain.handle('lic:continueTrial', () => {
+    if (win && !win.isDestroyed() && (win.webContents.getURL() || '').startsWith('file:')) win.loadURL(APP_URL);
+    else if (licWin && !licWin.isDestroyed()) licWin.close();
+    return true;
+  });
+  ipcMain.handle('lic:pickFile', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Lisans dosyası seç', filters: [{ name: 'Lisans', extensions: ['lic', 'txt', 'key'] }, { name: 'Tümü', extensions: ['*'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return '';
+    try { return fs.readFileSync(r.filePaths[0], 'utf8'); } catch { return ''; }
+  });
+
   buildMenu();
   createWindow();
+
+  // Deneme bitmeye yakınsa (son 20 açılış) uygulama açıldığında kısa hatırlatma
+  if (trialOk && !licInfo.licensed && licInfo.left <= 20) {
+    win.webContents.once('did-finish-load', () => {
+      const m = `Deneme sürümü — ${licInfo.left} açılış kaldı. Etkinleştirmek için Yardım menüsünden “Lisans”ı açın.`;
+      win.webContents.executeJavaScript(`(function(){var t=document.getElementById('toast');if(t){t.textContent=${JSON.stringify(m)};t.classList.add('show');setTimeout(function(){t.classList.remove('show')},6000);}})()`).catch(() => {});
+    });
+  }
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

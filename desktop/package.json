@@ -30,7 +30,9 @@
       "main.js",
       "preload.js",
       "offline.html",
-      "build/icon.png"
+      "build/icon.png",
+      "license.js",
+      "activate.html"
     ],
     "artifactName": "MasaOfis-${version}-${os}-${arch}.${ext}",
     "win": {

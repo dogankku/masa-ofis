@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masa Ofis — Lisans</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px;
+    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; color: #e8eaf0;
+    background: radial-gradient(1200px 600px at 20% -10%, #1b2440 0%, transparent 60%),
+                radial-gradient(1000px 500px at 110% 20%, #2a1740 0%, transparent 55%), #0a0b0f; }
+  .card { width: 100%; max-width: 540px; background: rgba(22,25,35,.72); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,.1); border-radius: 20px; padding: 30px 30px 26px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .2px; }
+  .sub { margin: 0 0 20px; color: #9aa3b8; font-size: 13.5px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; margin-bottom: 18px; }
+  .badge.ok { background: rgba(52,199,120,.16); color: #5be39b; border: 1px solid rgba(91,227,155,.3); }
+  .badge.warn { background: rgba(255,186,73,.14); color: #ffca73; border: 1px solid rgba(255,202,115,.3); }
+  .badge.bad { background: rgba(255,99,99,.14); color: #ff8f8f; border: 1px solid rgba(255,143,143,.3); }
+  label { display: block; font-size: 12.5px; color: #9aa3b8; margin: 16px 0 6px; font-weight: 600; letter-spacing: .3px; }
+  .hwid { display: flex; gap: 8px; }
+  .hwid code { flex: 1; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.09); border-radius: 12px;
+    padding: 12px 14px; font: 14px/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace; color: #cdd6ff;
+    letter-spacing: 1px; user-select: all; overflow-wrap: anywhere; }
+  textarea { width: 100%; min-height: 92px; resize: vertical; background: rgba(0,0,0,.35);
+    border: 1px solid rgba(255,255,255,.09); border-radius: 12px; padding: 12px 14px; color: #e8eaf0;
+    font: 13px/1.5 ui-monospace, Consolas, monospace; letter-spacing: .5px; }
+  textarea:focus, .btn:focus-visible { outline: 2px solid #6b8afd; outline-offset: 2px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .btn { appearance: none; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
+    color: #e8eaf0; padding: 11px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: .15s; }
+  .btn:hover { background: rgba(255,255,255,.12); }
+  .btn.primary { background: linear-gradient(135deg, #5b7cfa, #8a5cf6); border-color: transparent; color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; }
+  .btn.copy { padding: 12px 14px; }
+  .msg { margin-top: 14px; font-size: 13.5px; min-height: 18px; }
+  .msg.ok { color: #5be39b; } .msg.bad { color: #ff8f8f; }
+  .foot { margin-top: 22px; font-size: 12px; color: #727b92; line-height: 1.7; }
+  a { color: #8fa6ff; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Masa Ofis</h1>
+    <p class="sub">Lisans etkinleştirme</p>
+    <div id="badge" class="badge warn">Durum yükleniyor…</div>
+
+    <label>Bu bilgisayarın donanım kimliği (HWID)</label>
+    <div class="hwid">
+      <code id="hwid">—</code>
+      <button class="btn copy" id="copyHwid" title="Kopyala">Kopyala</button>
+    </div>
+    <p class="sub" style="margin:8px 0 0">Lisans almak için bu kodu satıcıya iletin. Size özel anahtar yalnızca bu bilgisayarda çalışır.</p>
+
+    <label for="key">Lisans anahtarı</label>
+    <textarea id="key" placeholder="Anahtarı buraya yapıştırın ya da .lic dosyasını yükleyin" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="btn primary" id="activate">Etkinleştir</button>
+      <button class="btn" id="load">.lic dosyası yükle…</button>
+      <button class="btn ghost" id="cont" style="margin-left:auto; display:none">Denemeye devam et</button>
+    </div>
+    <div class="msg" id="msg"></div>
+
+    <div class="foot">
+      Masa Ofis © 2026 · Anahtar donanıma bağlıdır ve bu bilgisayara özeldir.
+    </div>
+  </div>
+
+<script>
+const L = window.masaLicense;
+const $ = id => document.getElementById(id);
+const badge = $('badge'), msg = $('msg');
+
+function setMsg(t, ok) { msg.textContent = t || ''; msg.className = 'msg ' + (ok ? 'ok' : 'bad'); }
+
+async function refresh() {
+  if (!L) { badge.textContent = 'Lisans arabirimi yok'; badge.className = 'badge bad'; return; }
+  const s = await L.status();
+  $('hwid').textContent = s.hwid || '—';
+  if (s.licensed) {
+    badge.textContent = '✓ Etkin — tam sürüm'; badge.className = 'badge ok';
+    $('cont').style.display = 'none';
+  } else if (s.left > 0) {
+    badge.textContent = 'Deneme — ' + s.left + ' / ' + s.free + ' açılış kaldı'; badge.className = 'badge warn';
+    $('cont').style.display = 'inline-flex';
+  } else {
+    badge.textContent = 'Deneme doldu — etkinleştirme gerekli'; badge.className = 'badge bad';
+    $('cont').style.display = 'none';
+  }
+}
+
+$('copyHwid').onclick = async () => {
+  try { await navigator.clipboard.writeText($('hwid').textContent); setMsg('Donanım kimliği kopyalandı.', true); }
+  catch { setMsg('Kopyalanamadı — kodu elle seçip kopyalayın.', false); }
+};
+$('load').onclick = async () => {
+  const txt = await L.pickFile();
+  if (txt) { $('key').value = txt.trim(); setMsg('Dosya yüklendi. “Etkinleştir”e basın.', true); }
+};
+$('activate').onclick = async () => {
+  const key = $('key').value.trim();
+  if (!key) { setMsg('Önce lisans anahtarını girin.', false); return; }
+  setMsg('Doğrulanıyor…', true);
+  const r = await L.activate(key);
+  if (r.ok) { setMsg('Etkinleştirildi! Uygulama açılıyor…', true); }
+  else { setMsg(r.reason || 'Anahtar geçersiz.', false); await refresh(); }
+};
+$('cont').onclick = () => L.continueTrial();
+refresh();
+</script>
+</body>
+</html>

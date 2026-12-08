@@ -101,3 +101,12 @@ GitHub Pages'e doğrudan konabilir.
 - Google, uygulama içinden girişe izin vermediği için Gmail Android uygulamasında bağlanamaz; telefonda web sürümünü kullanın. Outlook çalışır.
 - Android'de yazdırma yerine dosya paylaşılır (Word/PowerPoint/HTML).
 - Paketler kod imzası olmadan derlenir: Windows SmartScreen ve macOS Gatekeeper ilk açılışta uyarı gösterir.
+
+## Lisanslama (yalnızca masaüstü sürümü)
+- **Model:** İlk **200 açılış ücretsiz** deneme; sonra donanıma bağlı (HWID) lisans anahtarı gerekir.
+- **HWID:** Her bilgisayarın kararlı donanım kimliğinden (Windows'ta MachineGuid, Mac'te IOPlatformUUID, Linux'ta machine-id + CPU) türetilir.
+- **Sayaç 3+ gizli yerde:** Windows'ta Kayıt Defteri (HKCU) + gizli dosyalar (ProgramData, LocalAppData, AppData); Mac/Linux'ta 3 gizli dosya. En büyük değer esas alınır, biri silinse bile deneme sıfırlanmaz. Durum makineye özel anahtarla (AES-256-GCM) şifrelenir; başka bilgisayara kopyalanamaz.
+- **Anahtar doğrulama:** ECDSA P-256 imza. Açık anahtar uygulamada gömülü (`desktop/license.js`); **özel anahtar depoda yoktur** ve yalnızca üreticinin keygen aracındadır.
+- **Etkinleştirme:** Yardım › “Lisans / Etkinleştirme”. Müşteri HWID'ini gönderir, üretici keygen ile anahtar/`.lic` üretir, müşteri yapıştırır ya da dosyayı yükler.
+- **Keygen aracı** (`keygen.html` tarayıcıda, `keygen.js` Node ile) gizlidir; özel anahtar içerir, paylaşılmaz ve depoya konmaz.
+- Web (GitHub Pages) ve Android sürümlerinde donanım kimliği/kayıt defteri olmadığından bu kilit uygulanmaz.
