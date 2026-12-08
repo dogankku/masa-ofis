@@ -1,4 +1,5 @@
 // Sunum modülü (PowerPoint muadili)
+import { morph as morphImpl, exportVideo } from './slides-extra.js';
 import { button, select, color, fileButton, action, ribbon, group, modal, popup } from './ui.js';
 import { uid, readAsDataURL, loadScript, LIBS, toast, esc } from './store.js';
 
@@ -13,7 +14,7 @@ const THEMES = {
   minimal: { name: 'Minimal', bg: '#0b0b0c', title: '#fafafa', text: '#a1a1aa', accent: '#22d3ee', font: 'Geist, Arial, sans-serif' },
 };
 const LAYOUTS = { title: 'Başlık slaytı', content: 'Başlık ve içerik', two: 'İki içerik', section: 'Bölüm başlığı', imgtext: 'Resim ve metin', quote: 'Alıntı', compare: 'Karşılaştırma', blank: 'Boş' };
-const TRANSITIONS = { none: 'Yok', fade: 'Solma', slide: 'Kaydırma', zoom: 'Yakınlaştırma', flip: 'Çevirme', cover: 'Örtme' };
+const TRANSITIONS = { none: 'Yok', fade: 'Solma', slide: 'Kaydırma', zoom: 'Yakınlaştırma', flip: 'Çevirme', cover: 'Örtme', morph: 'Morph (biçim değiştir)' };
 const ANIMS = { none: 'Yok', fade: 'Belirme', up: 'Aşağıdan uç', left: 'Soldan uç', zoom: 'Büyüme', bounce: 'Sekme' };
 const SHAPES = { rect: 'Dikdörtgen', round: 'Yuvarlak köşe', ellipse: 'Elips', triangle: 'Üçgen', arrow: 'Ok', star: 'Yıldız', diamond: 'Eşkenar dörtgen', line: 'Çizgi' };
 const CLIP = {
@@ -44,12 +45,29 @@ export function Slides(ctx) {
   const { toolbar: tb, body, actions, status, file } = ctx;
   const data = file.content?.slides ? structuredClone(file.content) : { theme: 'klasik', slides: [makeSlide('title', 'klasik'), makeSlide('content', 'klasik')] };
   data.slides.forEach(s => { s.trans ??= 'none'; s.notes ??= ''; });
-  let cur = 0, selId = null;
+  data.master ??= { els: [], footer: '', date: false, num: false, skipFirst: true };
+  let cur = 0, selId = null, masterMode = false;
   const undo = [], redo = [];
 
   body.innerHTML = `<div class="slides-layout"><div class="thumbs"></div><div class="stage-col"><div class="stage-wrap"><div class="stage"></div></div><textarea class="notes" placeholder="Konuşmacı notları — sunum sırasında N tuşuyla görünür"></textarea></div></div>`;
   const thumbs = body.querySelector('.thumbs'), stageWrap = body.querySelector('.stage-wrap'), stage = body.querySelector('.stage'), notes = body.querySelector('.notes');
-  const slide = () => data.slides[cur];
+  const masterView = { get els() { return data.master.els; }, set els(v) { data.master.els = v; }, get bg() { return data.slides[cur].bg; }, set bg(v) {}, trans: 'none', notes: '', hidden: false };
+  const slide = () => masterMode ? masterView : data.slides[cur];
+  // Asıl slayt: her slaytta görünen öğeler + alt bilgi, tarih, slayt numarası
+  function masterEls(s) {
+    const i = data.slides.indexOf(s), m = data.master;
+    if (s.noMaster || i < 0 || (m.skipFirst && i === 0)) return [];
+    return [...m.els.map(e => ({ ...e, anim: undefined })), ...footerEls(i)];
+  }
+  function footerEls(i) {
+    const m = data.master, col = theme().text, out = [];
+    const F = (id, x, w, align, html) => ({ id, type: 'text', x, y: 498, w, h: 30, size: 14, color: col, align, html, opacity: .75 });
+    if (m.footer) out.push(F('m-foot', 40, 420, 'left', esc(m.footer)));
+    if (m.date) out.push(F('m-date', 380, 200, 'center', new Date().toLocaleDateString('tr-TR')));
+    if (m.num) out.push(F('m-num', 800, 120, 'right', String(i + 1)));
+    return out;
+  }
+  const masterLayer = s => { const els = masterEls(s); return els.length ? `<div class="mlayer">${els.map(e => elHTML(e, true)).join('')}</div>` : ''; };
   const selEl = () => slide().els.find(e => e.id === selId);
   const theme = () => THEMES[data.theme] || THEMES.klasik;
 
@@ -76,11 +94,15 @@ export function Slides(ctx) {
     const radius = el.shape === 'ellipse' ? '50%' : el.shape === 'round' ? '18px' : '0';
     return `<div class="el" data-id="${el.id}"${anim} style="${base}"><div style="position:absolute;inset:0;background:${el.fill};border-radius:${radius};${CLIP[el.shape] ? `clip-path:${CLIP[el.shape]}` : ''}"></div>${h}</div>`;
   }
-  const slideHTML = (s, present) => s.els.map(e => elHTML(e, present)).join('');
+  const morph = (st, a, b, done) => morphImpl(st, a, b, e => elHTML(e, true), done);
+  const slideHTML = (s, present) => masterLayer(s) + s.els.map(e => elHTML(e, present)).join('');
 
   function renderStage() {
     stage.style.background = slide().bg;
-    stage.innerHTML = slideHTML(slide());
+    stage.classList.toggle('mastering', masterMode);
+    stage.innerHTML = masterMode
+      ? `<div class="ghost">${data.slides[cur].els.map(e => elHTML(e, true)).join('')}</div><div class="mlayer">${footerEls(cur).map(e => elHTML(e, true)).join('')}</div>${data.master.els.map(e => elHTML(e)).join('')}<div class="mbanner">Asıl slayt · buraya eklediğin öğeler tüm slaytlarda görünür</div>`
+      : slideHTML(slide());
     if (selId) stage.querySelector(`[data-id="${selId}"]`)?.classList.add('sel');
     if (document.activeElement !== notes) notes.value = slide().notes || '';
     syncControls();
@@ -190,7 +212,7 @@ export function Slides(ctx) {
   }
   function newSlide(kind = 'content') { snapshot(); stopEditing(); const s = makeSlide(kind, data.theme); s.trans = slide()?.trans || 'fade'; data.slides.splice(cur + 1, 0, s); cur++; selId = null; render(); ctx.changed(); }
   function layoutMenu(anchorEl) { popup(anchorEl, Object.entries(LAYOUTS).map(([k, l]) => ({ label: l, run: () => newSlide(k) }))); }
-  function duplicateSlide() { snapshot(); const copy = structuredClone(slide()); copy.id = uid(); copy.els.forEach(e => e.id = uid()); data.slides.splice(cur + 1, 0, copy); cur++; selId = null; render(); ctx.changed(); }
+  function duplicateSlide() { if (masterMode) return; snapshot(); const copy = structuredClone(slide()); copy.id = uid(); copy.els.forEach(e => { e.mk ||= e.id; e.id = uid(); }); data.slides.splice(cur + 1, 0, copy); cur++; selId = null; render(); ctx.changed(); }
   function deleteSlide() { if (data.slides.length === 1) { toast('Son slayt silinemez'); return; } snapshot(); data.slides.splice(cur, 1); cur = Math.min(cur, data.slides.length - 1); selId = null; render(); ctx.changed(); }
   function deleteEl() { if (!selId) return; snapshot(); slide().els = slide().els.filter(e => e.id !== selId); selId = null; renderStage(); changed(); }
   function duplicateEl() { const el = selEl(); if (!el) return; const c = structuredClone(el); c.x += 20; c.y += 20; addEl(c); }
@@ -267,7 +289,7 @@ export function Slides(ctx) {
     const order = data.slides.map((s, i) => i).filter(i => !data.slides[i].hidden);
     if (!order.length) { toast('Tüm slaytlar gizli'); return; }
     let pos = Math.max(0, order.indexOf(start)); if (pos < 0) pos = 0;
-    let step = 0; const t0 = Date.now();
+    let step = 0, first = true; const t0 = Date.now();
     const ov = document.createElement('div'); ov.className = 'present';
     ov.innerHTML = `<div class="stage"></div><div class="counter"></div><div class="pnotes" hidden></div><div class="ptools"><button data-p="prev">‹</button><button data-p="next">›</button><button data-p="notes">Notlar (N)</button><button data-p="black">Karart (B)</button><button data-p="x">Çık (Esc)</button></div>`;
     document.body.appendChild(ov);
@@ -279,7 +301,10 @@ export function Slides(ctx) {
       st.className = 'stage'; void st.offsetWidth;
       st.style.background = s.bg; st.innerHTML = slideHTML(s, true);
       st.style.setProperty('--sc', scale()); st.style.transform = `scale(${scale()})`;
-      if (s.trans && s.trans !== 'none') st.classList.add('tr-' + s.trans, dir < 0 ? 'back' : 'fwd');
+      const prevS = dir > 0 && pos > 0 ? data.slides[order[pos - 1]] : null;
+      if (s.trans === 'morph') { if (prevS && !first) morph(st, prevS, s); }
+      else if (s.trans && s.trans !== 'none') st.classList.add('tr-' + s.trans, dir < 0 ? 'back' : 'fwd');
+      first = false;
       step = 0;
       const m = Math.floor((Date.now() - t0) / 60000), sec = Math.floor((Date.now() - t0) / 1000) % 60;
       counter.textContent = `${pos + 1} / ${order.length} · ${m}:${String(sec).padStart(2, '0')}`;
@@ -372,13 +397,28 @@ export function Slides(ctx) {
   g = group(R['Tasarım'], 'Temalar');
   const themeSel = select(g, 'Tema', Object.entries(THEMES).map(([k, t]) => [k, '🎨 ' + t.name]), applyTheme);
   themeSel.value = data.theme;
+  g = group(R['Tasarım'], 'Asıl slayt');
+  const masterBtn = button(g, '▣ Asıl slaytı düzenle', 'Logo, filigran gibi tüm slaytlarda görünecek öğeleri düzenle', toggleMaster, 'wide-btn');
+  button(g, '⚙ Alt bilgi', 'Alt bilgi metni, tarih ve slayt numarası', footerSettings, 'wide-btn');
+  button(g, '⊘ Bu slaytta gizle', 'Asıl slayt öğelerini yalnızca bu slaytta gizle', () => { if (masterMode) return; snapshot(); data.slides[cur].noMaster = !data.slides[cur].noMaster; render(); ctx.changed(); toast(data.slides[cur].noMaster ? 'Asıl öğeler bu slaytta gizli' : 'Asıl öğeler bu slaytta görünür'); }, 'wide-btn');
+  function toggleMaster() {
+    stopEditing(); selId = null; masterMode = !masterMode;
+    masterBtn.classList.toggle('on', masterMode); masterBtn.innerHTML = masterMode ? '✓ Asıl slayttan çık' : '▣ Asıl slaytı düzenle';
+    notes.disabled = masterMode; render();
+    if (masterMode) toast('Asıl slayt: eklediğin öğeler tüm slaytlarda görünür');
+  }
+  async function footerSettings() {
+    const m = data.master;
+    const v = await modal('Alt bilgi', [{ name: 'footer', label: 'Alt bilgi metni', value: m.footer, placeholder: 'ör. Şirket adı · Gizli' }, { name: 'date', label: 'Tarihi göster', type: 'checkbox', value: m.date }, { name: 'num', label: 'Slayt numarasını göster', type: 'checkbox', value: m.num }, { name: 'skipFirst', label: 'Başlık (ilk) slaytında gösterme', type: 'checkbox', value: m.skipFirst }], { ok: 'Tümüne uygula' });
+    if (!v) return; snapshot(); Object.assign(m, { footer: v.footer.trim(), date: v.date, num: v.num, skipFirst: v.skipFirst }); render(); ctx.changed();
+  }
   g = group(R['Tasarım'], 'Özelleştir');
   button(g, '🖌 Arka plan', 'Arka plan rengi / degrade', setBackground, 'wide-btn');
 
   g = group(R['Geçişler'], 'Bu slayda geçiş');
   const transSel = select(g, 'Geçiş efekti', Object.entries(TRANSITIONS), v => { snapshot(); slide().trans = v; changed(); });
   button(g, '⟳ Tümüne uygula', 'Bu geçişi tüm slaytlara uygula', () => { snapshot(); const t = slide().trans; data.slides.forEach(s => s.trans = t); changed(); toast('Geçiş tüm slaytlara uygulandı'); }, 'wide-btn');
-  button(g, '▶ Önizle', 'Geçişi önizle', () => { stage.classList.remove('tr-' + slide().trans); void stage.offsetWidth; stage.classList.add('tr-' + slide().trans, 'fwd'); setTimeout(() => stage.classList.remove('tr-' + slide().trans, 'fwd'), 900); }, 'wide-btn');
+  button(g, '▶ Önizle', 'Geçişi önizle', () => { if (slide().trans === 'morph') { if (cur === 0) { toast('Morph bir önceki slayttan bu slayda geçişte çalışır'); return; } stopEditing(); stage.innerHTML = slideHTML(slide(), true); morph(stage, data.slides[cur - 1], slide(), () => renderStage()); return; } stage.classList.remove('tr-' + slide().trans); void stage.offsetWidth; stage.classList.add('tr-' + slide().trans, 'fwd'); setTimeout(() => stage.classList.remove('tr-' + slide().trans, 'fwd'), 900); }, 'wide-btn');
 
   g = group(R['Animasyonlar'], 'Seçili öğe');
   const animSel = select(g, 'Giriş animasyonu (sunumda tıkladıkça sırayla)', Object.entries(ANIMS), v => patch({ anim: v }));
@@ -395,6 +435,7 @@ export function Slides(ctx) {
 
   action(actions, 'PDF', exportPdf);
   action(actions, 'PowerPoint (.pptx)', exportPptx);
+  action(actions, '🎬 Video', () => { stopEditing(); exportVideo({ slides: data.slides.filter(s => !s.hidden), html: s => slideHTML(s, true), title: ctx.title() }); });
   action(actions, '▶ Sun', () => present(cur), true);
 
   async function exportPptx() {
@@ -410,7 +451,7 @@ export function Slides(ctx) {
       sl.background = { color: hex(s.bg) };
       if (s.hidden) sl.hidden = true;
       if (s.notes) sl.addNotes(s.notes);
-      for (const el of s.els) {
+      for (const el of [...masterEls(s), ...s.els]) {
         const pos = { x: inch(el.x), y: inch(el.y), w: inch(el.w), h: inch(el.h), rotate: el.rot || 0 };
         if (el.type === 'image') sl.addImage({ data: el.src, ...pos });
         else if (el.type === 'video') { if (/youtu/.test(el.src)) { const id = /(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/.exec(el.src)?.[1]; if (id) sl.addMedia({ type: 'online', link: `https://www.youtube.com/embed/${id}`, ...pos }); } else sl.addMedia({ type: 'video', data: el.src, extn: el.src.startsWith('data:video/webm') ? 'webm' : 'mp4', ...pos }); }

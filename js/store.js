@@ -61,6 +61,7 @@ export const LIBS = {
 };
 
 export function download(name, blob) {
+  if (name instanceof Blob) [name, blob] = [blob, name]; // iki sıra da kabul edilir
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

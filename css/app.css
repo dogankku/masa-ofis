@@ -1263,3 +1263,10 @@ html[data-theme=light] .sheet{box-shadow:0 8px 30px rgba(30,30,60,.12),0 0 0 1px
 @media print{.page .mf{background:none!important;color:inherit!important;padding:0;font-weight:inherit}}
 .grid td[data-icon]::before{content:attr(data-icon);color:var(--ic);font-size:10px;margin-right:6px;float:left}
 .protected .grid td.unl{box-shadow:inset 0 0 0 1px #30a46c88;background-image:linear-gradient(#30a46c14,#30a46c14)}
+/* PowerPoint: asıl slayt, morph, video */
+.mlayer{position:absolute;inset:0;pointer-events:none}
+.stage .ghost{position:absolute;inset:0;opacity:.28;pointer-events:none;filter:grayscale(.4)}
+.stage.mastering{outline:3px solid var(--c-slides);outline-offset:4px}
+.mbanner{position:absolute;left:50%;top:-34px;transform:translateX(-50%);white-space:nowrap;font:600 13px var(--font);color:var(--c-slides);pointer-events:none}
+.mgone{position:absolute;inset:0;pointer-events:none}
+.vp-bar{height:8px;border-radius:999px;background:var(--glass-2);overflow:hidden;margin:10px 0}.vp-bar i{display:block;height:100%;width:0;background:var(--grad);transition:width .2s}
