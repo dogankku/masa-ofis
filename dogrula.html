@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>İmza doğrulama – Masa Ofis</title>
+<meta name="description" content="Masa Ofis ile imzalanan bir PDF'in imza kaydını ve değiştirilip değiştirilmediğini doğrulayın.">
+<link rel="icon" href="icons/icon.svg">
+<style>
+  :root{--bg:#0a0b0f;--ink:#f3f4f7;--muted:#8c90a0;--line:rgba(255,255,255,.1);--acc:#8b7bff;--ok:#34d399;--bad:#f87171;--warn:#fbbf24;color-scheme:dark}
+  *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0%,#2a1f5a 0,transparent 45%),var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Segoe UI",sans-serif;display:grid;place-items:start center;padding:48px 16px}
+  main{width:min(640px,100%)}
+  a{color:var(--acc)}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:28px;text-decoration:none;color:var(--ink);font-weight:700}.brand img{width:32px;height:32px;border-radius:9px}
+  h1{font-size:clamp(28px,5vw,40px);letter-spacing:-.03em;margin:0 0 8px}
+  p.sub{color:var(--muted);margin:0 0 24px}
+  .card{border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.04);padding:22px;margin-bottom:16px}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  .row{display:flex;gap:8px}
+  input{flex:1;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#11131a;color:var(--ink);font:600 18px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+  button{padding:12px 18px;border-radius:12px;border:0;background:linear-gradient(135deg,#7c6cff,#c45cff);color:#fff;font-weight:700;cursor:pointer}
+  .drop{border:2px dashed var(--line);border-radius:16px;padding:28px;text-align:center;color:var(--muted);cursor:pointer;transition:border-color .2s}
+  .drop.on,.drop:hover{border-color:var(--acc);color:var(--ink)}
+  .or{text-align:center;color:var(--muted);font-size:13px;margin:14px 0}
+  .res{border-radius:18px;padding:20px 22px;margin-top:16px;border:1px solid}
+  .res.ok{border-color:color-mix(in srgb,var(--ok) 50%,transparent);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+  .res.bad{border-color:color-mix(in srgb,var(--bad) 50%,transparent);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+  .res.warn{border-color:color-mix(in srgb,var(--warn) 50%,transparent);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+  .res h2{margin:0 0 10px;font-size:20px}
+  dl{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;margin:0}dt{color:var(--muted)}dd{margin:0;font-weight:600;word-break:break-word}
+  small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:22px}
+  code{font-size:12px;color:var(--muted);word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./"><img src="icons/icon.svg" alt="">Masa Ofis</a>
+  <h1>İmza doğrulama</h1>
+  <p class="sub">Masa Ofis ile imzalanan bir PDF'in imza kaydını ve imzadan sonra değiştirilip değiştirilmediğini kontrol et. Dosya bilgisayarından dışarı gönderilmez; yalnızca parmak izi (SHA-256) karşılaştırılır.</p>
+  <div class="card">
+    <div class="drop" id="drop">📄 İmzalı PDF dosyasını buraya bırak ya da seçmek için tıkla<input type="file" id="file" accept="application/pdf" hidden></div>
+    <div class="or">ya da</div>
+    <label for="code">İmza kayıt sayfasındaki doğrulama kodu</label>
+    <form class="row" id="form"><input id="code" placeholder="ABCDE-12345" maxlength="11" autocomplete="off"><button>Doğrula</button></form>
+  </div>
+  <div id="out"></div>
+  <small class="note">Bu kayıt basit elektronik imzadır: imzalayanın beyanını ve belgenin imza anındaki hâlini kayıt altına alır. 5070 sayılı Elektronik İmza Kanunu kapsamındaki güvenli (nitelikli) elektronik imza yerine geçmez.</small>
+</main>
+<script type="module">
+const URL_ = 'https://zznuxwahmvdqannwqqlu.supabase.co/rest/v1/rpc/verify_signature', KEY = 'sb_publishable_IHFxHsvyOOaAyevc-1NUBQ_38U_fSPz';
+const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let lastHash = null;
+async function query(code, hash) {
+  const local = JSON.parse(localStorage.getItem('masa-ofis-signatures') || '[]').filter(r => (code && r.code === code) || (hash && r.sha256 === hash)).map(r => ({ ...r, hash_match: !!hash && r.sha256 === hash, local: true }));
+  try {
+    const r = await fetch(URL_, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_code: code || null, p_hash: hash || null }) });
+    if (!r.ok) throw new Error(r.status);
+    const remote = await r.json();
+    return [...remote, ...local.filter(l => !remote.some(x => x.code === l.code))];
+  } catch { return local; }
+}
+function show(list, code, hash) {
+  const out = $('out');
+  if (!list.length) { out.innerHTML = `<div class="res bad"><h2>✕ Kayıt bulunamadı</h2><p>${hash ? 'Bu dosyanın parmak izine ait bir imza kaydı yok. Dosya imzadan sonra değiştirilmiş ya da Masa Ofis ile imzalanmamış olabilir.' : 'Bu koda ait bir imza kaydı yok. Kodu kontrol et.'}</p>${hash ? `<code>SHA-256: ${hash}</code>` : ''}</div>`; return; }
+  out.innerHTML = list.map(r => {
+    const state = hash ? (r.hash_match ? 'ok' : 'bad') : 'warn';
+    const title = hash ? (r.hash_match ? '✓ Belge değiştirilmemiş' : '✕ Belge imzadan sonra değiştirilmiş') : '✓ İmza kaydı bulundu';
+    const sub = hash ? (r.hash_match ? 'Bıraktığın dosya, imzalandığı anda kaydedilen dosyayla birebir aynı.' : 'Bu kod için kaydedilen dosya ile bıraktığın dosya aynı değil.') : 'Belgenin değiştirilmediğini görmek için imzalı PDF dosyasını da bırak.';
+    return `<div class="res ${state}"><h2>${title}</h2><p>${sub}</p><dl><dt>Belge</dt><dd>${esc(r.doc_name)}</dd><dt>İmzalayan</dt><dd>${esc(r.signer_name)}</dd>${r.signer_email ? `<dt>E-posta</dt><dd>${esc(r.signer_email)}</dd>` : ''}<dt>Tarih</dt><dd>${new Date(r.signed_at).toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'medium' })}</dd><dt>Sayfa</dt><dd>${r.pages}</dd><dt>Kod</dt><dd>${esc(r.code.replace(/(.{5})/, '$1-'))}</dd></dl>${r.local ? '<small class="note">Bu kayıt yalnızca bu cihazda bulundu.</small>' : ''}</div>`;
+  }).join('');
+}
+async function onFile(f) {
+  if (!f) return;
+  $('out').innerHTML = '<div class="res warn"><h2>Kontrol ediliyor…</h2></div>';
+  const buf = await f.arrayBuffer();
+  lastHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const code = $('code').value.replace(/[^A-Z0-9]/gi, '').toUpperCase() || null;
+  show(await query(code, lastHash), code, lastHash);
+}
+$('drop').onclick = () => $('file').click();
+$('file').onchange = e => onFile(e.target.files[0]);
+['dragover', 'dragenter'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('on'); }));
+['dragleave', 'drop'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.remove('on'); }));
+$('drop').addEventListener('drop', e => onFile(e.dataTransfer.files[0]));
+$('form').onsubmit = async e => { e.preventDefault(); const code = $('code').value.replace(/[^A-Z0-9]/gi, '').toUpperCase(); if (code.length !== 10) { $('out').innerHTML = '<div class="res bad"><h2>Kod 10 karakter olmalı</h2></div>'; return; } show(await query(code, lastHash), code, lastHash); };
+const k = new URLSearchParams(location.search).get('k'); if (k) { $('code').value = k; $('form').requestSubmit(); }
+</script>
+</body>
+</html>

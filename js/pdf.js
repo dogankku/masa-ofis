@@ -51,6 +51,7 @@ function renderLanding(root) {
         <label class="create" style="--c:var(--c-pdf)"><span class="glyph">✎</span><b>PDF aç ve düzenle</b><small>Yaz, çiz, imzala, vurgula, form doldur</small><input type="file" accept="application/pdf" hidden data-a="open"></label>
         <label class="create" style="--c:var(--c-doc)"><span class="glyph">⊕</span><b>PDF birleştir</b><small>Birden çok PDF'i tek dosyada topla</small><input type="file" accept="application/pdf" multiple hidden data-a="merge"></label>
         <button class="create" style="--c:var(--c-sheet)" data-a="blank"><span class="glyph">＋</span><b>Yeni PDF oluştur</b><small>Boş sayfalarla başla ya da metin yaz</small></button>
+        <button class="create" style="--c:var(--c-people)" data-a="scan"><span class="glyph">📷</span><b>Belge tara</b><small>Kamerayla çek, kenarları otomatik kırp, PDF yap</small></button>
         <label class="create" style="--c:var(--c-slides)"><span class="glyph">🖼</span><b>Resimlerden PDF</b><small>Fotoğraf ve taramaları PDF yap</small><input type="file" accept="image/*" multiple hidden data-a="images"></label>
         <button class="create" style="--c:var(--c-notes)" data-a="fromdoc"><span class="glyph">B</span><b>Belgeden PDF</b><small>Masa Ofis belgeni PDF'e çevir</small></button>
         <label class="create" style="--c:var(--c-mail)"><span class="glyph">🔎</span><b>Resimden yazıya (OCR)</b><small>Fotoğraf ya da taramadaki Türkçe yazıyı belgeye çevir</small><input type="file" accept="image/*" multiple hidden data-a="ocrimg"></label>
@@ -69,6 +70,15 @@ function renderLanding(root) {
     } catch (err) { console.error(err); toast('PDF açılamadı: ' + err.message); }
   });
   root.querySelector('[data-a=blank]').onclick = () => newBlank(root);
+  root.querySelector('[data-a=scan]').onclick = async () => {
+    const { openScanner } = await import('./scanner.js');
+    const r = await openScanner(); if (!r?.files.length) return;
+    try {
+      await libs();
+      await openWork(root, await pdfFromImages(r.files), 'Tarama ' + new Date().toLocaleDateString('tr-TR'));
+      if (r.ocr) await ocrMakeEditable();
+    } catch (e) { toast('Tarama PDF’e çevrilemedi: ' + e.message); }
+  };
   root.querySelector('[data-a=fromdoc]').onclick = () => fromDoc(root);
   const drop = root.querySelector('#pdfDrop');
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
@@ -663,6 +673,23 @@ async function exportPdf() {
     if (!v) return;
     secure = v.m === 'secure';
   }
+  // İmza varsa: imza kaydı (denetim sayfası + doğrulama kodu)
+  let audit = null;
+  if (W.work.anns.some(a => a.sig)) {
+    const { currentUser } = await import('./cloud.js'); const last = JSON.parse(localStorage.getItem('masa-ofis-signer') || '{}');
+    const v = await modal('İmza kaydı', [
+      { name: 'on', label: 'İmza kayıt sayfası ve doğrulama kodu ekle', type: 'checkbox', value: true },
+      { name: 'name', label: 'İmzalayanın adı soyadı', value: last.name || '' },
+      { name: 'email', label: 'E-posta', type: 'email', value: last.email || currentUser()?.email || '' },
+    ], { ok: 'Devam', text: 'Belgenin sonuna kimin, ne zaman imzaladığını gösteren bir sayfa eklenir ve dosyanın parmak izi kaydedilir. Belge sonradan değiştirilirse doğrulama sayfası bunu gösterir. Bu kayıt basit elektronik imzadır; 5070 sayılı Kanun’daki güvenli (nitelikli) e-imza yerine geçmez.' });
+    if (!v) return;
+    if (v.on) {
+      if (!v.name.trim()) { toast('İmzalayanın adını yaz'); return; }
+      localStorage.setItem('masa-ofis-signer', JSON.stringify({ name: v.name.trim(), email: v.email.trim() }));
+      const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = crypto.getRandomValues(new Uint8Array(10));
+      audit = { code: [...rnd].map(x => A[x % A.length]).join(''), name: v.name.trim(), email: v.email.trim(), at: new Date() };
+    }
+  }
   const btn = W.root.querySelector('[data-x=save]'); btn.disabled = true; btn.textContent = 'Hazırlanıyor…';
   try {
     const { PDFDocument, degrees, rgb } = window.PDFLib;
@@ -729,9 +756,12 @@ async function exportPdf() {
       }
     }
     out.setTitle(W.work.name); out.setProducer('Masa Ofis'); out.setCreator('Masa Ofis');
+    if (audit) await addAuditPage(out, f, audit);
     const bytes = await out.save();
-    download((W.work.name || 'belge') + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
-    toast('PDF indirildi');
+    let msg = 'PDF indirildi';
+    if (audit) msg = await recordSignature(audit, bytes, out.getPageCount());
+    download((W.work.name || 'belge') + (audit ? ' (imzalı)' : '') + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
+    toast(msg);
   } catch (e) { console.error(e); toast('PDF oluşturulamadı: ' + e.message); }
   finally { btn.disabled = false; btn.textContent = '⬇ PDF indir'; }
 }
@@ -744,3 +774,48 @@ document.addEventListener('keydown', e => {
   const map = { v: 'select', t: 'text', h: 'highlight', p: 'draw', r: 'rect' };
   if (!e.ctrlKey && !e.metaKey && map[e.key]) setTool(map[e.key]);
 });
+
+// ---------- E-imza kaydı ----------
+export const VERIFY_URL = new URL('../dogrula.html', import.meta.url).href;
+async function addAuditPage(out, f, a) {
+  const { rgb } = window.PDFLib;
+  const page = out.addPage(A4), [W0, H0] = A4, ink = rgb(.1, .11, .14), mut = rgb(.42, .44, .5);
+  let y = H0 - 70;
+  page.drawRectangle({ x: 0, y: H0 - 8, width: W0, height: 8, color: rgb(.48, .42, 1) });
+  page.drawText('Elektronik imza kaydı', { x: 56, y, size: 20, font: f.bold, color: ink }); y -= 22;
+  page.drawText('Bu sayfa belgenin kim tarafından ve ne zaman imzalandığını kaydeder.', { x: 56, y, size: 10, font: f.reg, color: mut }); y -= 36;
+  const row = (k, v) => { page.drawText(k, { x: 56, y, size: 10, font: f.reg, color: mut }); page.drawText(String(v), { x: 200, y, size: 11, font: f.bold, color: ink }); y -= 22; };
+  row('Belge', (W.work.name || 'Belge').slice(0, 60));
+  row('İmzalayan', a.name.slice(0, 60));
+  if (a.email) row('E-posta', a.email.slice(0, 60));
+  row('Tarih ve saat', a.at.toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'medium' }) + ' (' + Intl.DateTimeFormat().resolvedOptions().timeZone + ')');
+  row('Belge sayfa sayısı', out.getPageCount() - 1);
+  row('Cihaz', (navigator.userAgentData?.platform || navigator.platform || '') + ' · ' + (/(Edg|Chrome|Firefox|Safari)\/[\d.]+/.exec(navigator.userAgent)?.[0] || 'tarayıcı'));
+  y -= 10;
+  page.drawRectangle({ x: 56, y: y - 62, width: W0 - 112, height: 72, color: rgb(.95, .95, .99), borderColor: rgb(.8, .8, .92), borderWidth: 1 });
+  page.drawText('Doğrulama kodu', { x: 72, y: y - 14, size: 10, font: f.reg, color: mut });
+  page.drawText(a.code.replace(/(.{5})/, '$1-'), { x: 72, y: y - 40, size: 22, font: f.bold, color: rgb(.32, .26, .85) });
+  page.drawText('Doğrulamak için: ' + VERIFY_URL + '?k=' + a.code, { x: 250, y: y - 34, size: 8, font: f.reg, color: mut });
+  y -= 100;
+  const sigs = W.work.anns.filter(x => x.sig);
+  if (sigs.length) {
+    page.drawText('Belgedeki imza', { x: 56, y, size: 10, font: f.reg, color: mut }); y -= 10;
+    try { const img = await out.embedPng(sigs[0].src); const s = Math.min(200 / img.width, 70 / img.height); page.drawImage(img, { x: 56, y: y - img.height * s, width: img.width * s, height: img.height * s }); y -= img.height * s + 20; } catch {}
+  }
+  const note = ['Bu kayıt basit elektronik imza niteliğindedir; 5070 sayılı Elektronik İmza Kanunu kapsamındaki güvenli (nitelikli) elektronik imza yerine geçmez.',
+    'Doğrulama sayfasına imzalı PDF dosyası bırakıldığında, dosyanın imzadan sonra değiştirilip değiştirilmediği SHA-256 parmak izi karşılaştırılarak gösterilir.'];
+  y = 90;
+  for (const t of note) { const words = t.split(' '); let line = ''; for (const w of words) { if (f.reg.widthOfTextAtSize(line + ' ' + w, 8.5) > W0 - 112) { page.drawText(line, { x: 56, y, size: 8.5, font: f.reg, color: mut }); y -= 12; line = w; } else line = line ? line + ' ' + w : w; } page.drawText(line, { x: 56, y, size: 8.5, font: f.reg, color: mut }); y -= 18; }
+  out.setSubject('İmza kaydı ' + a.code); out.setKeywords(['masa-ofis-imza', a.code]);
+}
+async function recordSignature(a, bytes, pages) {
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const rec = { code: a.code, doc_name: (W.work.name || 'Belge').slice(0, 200), sha256, signer_name: a.name, signer_email: a.email, pages, device: navigator.userAgent.slice(0, 200), signed_at: a.at.toISOString() };
+  const loc = JSON.parse(localStorage.getItem('masa-ofis-signatures') || '[]'); loc.unshift(rec); localStorage.setItem('masa-ofis-signatures', JSON.stringify(loc.slice(0, 200)));
+  try {
+    const { cloudClient, currentUser, cloudReady } = await import('./cloud.js'); await cloudReady;
+    const sb = cloudClient();
+    if (sb && currentUser()) { const { error } = await sb.from('pdf_signatures').insert({ ...rec, owner: currentUser().id }); if (!error) return `İmzalı PDF indirildi · doğrulama kodu ${a.code}`; }
+  } catch {}
+  return `İmzalı PDF indirildi · kod ${a.code} (giriş yapmadığın için doğrulama yalnızca bu cihazda çalışır)`;
+}

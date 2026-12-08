@@ -12,6 +12,7 @@ const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const K = { token: 'masa-ofis-tg-token', msgs: 'masa-ofis-tg-msgs', offset: 'masa-ofis-tg-offset', hist: 'masa-ofis-msg-history', drafts: 'masa-ofis-x-drafts', tpl: 'masa-ofis-msg-templates' };
 
 const CHANNELS = [
+  ['inbox', '📥', 'Tümü (tek kutu)', 'var(--accent)'],
   ['compose', '✦', 'Her yere yaz', 'var(--c-home)'],
   ['telegram', '✈', 'Telegram', '#2aabee'],
   ['whatsapp', '◉', 'WhatsApp', '#25d366'],
@@ -50,7 +51,7 @@ async function tg(method, params = {}) {
 
 let st = null;
 export function showMessages(root, prefill) {
-  st = { root, ch: st?.ch || 'compose', chat: st?.chat || null, poll: null, text: prefill || st?.text || '' };
+  st = { root, ch: st?.ch || 'inbox', chat: st?.chat || null, poll: null, text: prefill || st?.text || '' };
   if (prefill) st.ch = 'compose';
   root.innerHTML = `
     <div class="msg-app">
@@ -67,7 +68,7 @@ export function stopMessages() { if (st?.poll) { clearInterval(st.poll); st.poll
 function render() {
   stopMessages();
   const m = st.root.querySelector('#msgMain');
-  ({ compose: renderCompose, telegram: renderTelegram, whatsapp: renderWhatsApp, x: renderX })[st.ch](m);
+  ({ inbox: renderInbox, compose: renderCompose, telegram: renderTelegram, whatsapp: renderWhatsApp, x: renderX })[st.ch](m);
 }
 
 // ---------- Her yere yaz ----------
@@ -281,3 +282,64 @@ function renderX(m) {
     const d = e.target.closest('[data-d]'); if (d) { ta.value = drafts[+d.dataset.d].text; upd(); ta.focus(); }
   };
 }
+
+// ---------- Tek gelen kutusu: e-posta + Telegram + gönderilenler ----------
+const SRC = { mail: ['✉', 'var(--c-mail)'], telegram: ['✈', '#2aabee'], whatsapp: ['◉', '#25d366'], x: ['𝕏', '#9ca3af'], sms: ['💬', '#a78bfa'] };
+let ibFilter = 'all', ibCache = { mail: [], at: 0 };
+async function renderInbox(m) {
+  m.innerHTML = `<div class="ib">
+    <div class="ib-list"><header class="ib-head"><h2>Tek gelen kutusu</h2><button class="icon-btn" id="ibRef" title="Yenile">⟳</button></header>
+      <div class="seg ib-f">${[['all', 'Tümü'], ['unread', 'Okunmamış'], ['mail', 'E-posta'], ['telegram', 'Telegram'], ['sent', 'Gönderilen']].map(([k, l]) => `<button data-f="${k}" class="${ibFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div id="ibItems" class="ib-items"><p class="sub" style="padding:16px">Yükleniyor…</p></div></div>
+    <div class="ib-view" id="ibView"><div class="placeholder"><div><div class="big">📥</div>E-postalar, Telegram sohbetleri ve gönderdiğin mesajlar burada tek listede.</div></div></div></div>`;
+  m.querySelector('.ib-f').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; ibFilter = b.dataset.f; m.querySelectorAll('.ib-f button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  m.querySelector('#ibRef').onclick = () => { ibCache.at = 0; load(true); };
+  const items = () => {
+    const tgChats = chats().map(c => ({ src: 'telegram', id: c.id, who: c.name, text: (c.last.out ? 'Sen: ' : '') + c.last.text, at: c.last.at, unread: c.unread > 0, badge: c.unread }));
+    const sent = LS.get(K.hist, []).map((h, i) => ({ src: h.via, id: 'h' + i, who: { whatsapp: 'WhatsApp', x: 'X (Twitter)', sms: 'SMS', telegram: 'Telegram', mail: 'E-posta' }[h.via] || h.via, text: 'Sen: ' + h.text, at: h.at, sent: true }));
+    return [...ibCache.mail, ...tgChats, ...sent].sort((a, b) => b.at - a.at)
+      .filter(x => ibFilter === 'all' ? true : ibFilter === 'unread' ? x.unread : ibFilter === 'sent' ? x.sent : x.src === ibFilter && !x.sent);
+  };
+  const draw = () => {
+    const box = m.querySelector('#ibItems'); if (!box) return;
+    const list = items();
+    box.innerHTML = list.length ? list.map((x, i) => `<button class="ib-row ${x.unread ? 'unread' : ''}" data-i="${i}"><span class="ib-src" style="--c:${SRC[x.src]?.[1] || '#888'}" title="${x.src}">${SRC[x.src]?.[0] || '•'}</span><span class="t"><b>${esc(x.who)}</b>${x.subject ? `<i>${esc(x.subject)}</i>` : ''}<small>${esc(String(x.text || '').slice(0, 110))}</small></span><span class="ib-r"><time>${relWhen(x.at)}</time>${x.badge ? `<em>${x.badge}</em>` : x.unread ? '<em class="dot"></em>' : ''}${x.acct ? `<small>${esc(x.acct)}</small>` : ''}</span></button>`).join('')
+      : `<div class="placeholder" style="height:auto;padding:30px 16px">${ibFilter === 'all' ? 'Henüz bir şey yok. Posta’dan e-posta hesabı ya da Telegram’dan bot bağlayabilirsin.' : 'Bu filtrede öğe yok.'}</div>`;
+    box.onclick = e => { const r = e.target.closest('[data-i]'); if (!r) return; box.querySelectorAll('.ib-row').forEach(x => x.classList.toggle('on', x === r)); openItem(list[+r.dataset.i]); };
+  };
+  async function load(force) {
+    draw();
+    if (LS.get(K.token, '')) pollTg().then(draw);
+    if (!force && Date.now() - ibCache.at < 60000) return;
+    try {
+      const { connectedProviders } = await import('./mail-providers.js');
+      const res = await Promise.all(connectedProviders().filter(p => !p.expired?.()).map(P => P.list(P.id === 'gmail' ? 'INBOX' : 'inbox').then(r => r.items.slice(0, 25).map(x => ({ src: 'mail', id: x.id, prov: P.id, acct: P.name, who: x.from?.name || x.from?.address || '', subject: x.subject || '(konu yok)', text: x.preview || '', at: +new Date(x.date), unread: !x.isRead }))).catch(() => [])));
+      ibCache = { mail: res.flat(), at: Date.now() };
+    } catch {}
+    draw();
+  }
+  async function openItem(x) {
+    const v = m.querySelector('#ibView');
+    if (x.src === 'telegram' && !x.sent) { st.ch = 'telegram'; st.chat = x.id; st.root.querySelectorAll('.mch').forEach(b => b.classList.toggle('on', b.dataset.ch === 'telegram')); render(); return; }
+    if (x.sent) { v.innerHTML = `<div class="ib-sent"><span class="ib-src big" style="--c:${SRC[x.src]?.[1]}">${SRC[x.src]?.[0]}</span><h3>${esc(x.who)} ile gönderildi</h3><small class="sub">${new Date(x.at).toLocaleString('tr-TR')}</small><p>${esc(x.text.replace(/^Sen: /, '')).replace(/\n/g, '<br>')}</p><button class="btn" id="ibAgain">↻ Yeniden yaz</button></div>`; v.querySelector('#ibAgain').onclick = () => { st.ch = 'compose'; st.text = x.text.replace(/^Sen: /, ''); render(); }; return; }
+    v.innerHTML = '<p class="sub" style="padding:20px">Açılıyor…</p>';
+    try {
+      const { connectedProviders } = await import('./mail-providers.js');
+      const P = connectedProviders().find(p => p.id === x.prov), msg = await P.get(x.id);
+      if (!msg.isRead) { P.markRead(x.id, true).catch(() => {}); x.unread = false; draw(); }
+      v.innerHTML = `<div class="ib-mail"><header><h3>${esc(msg.subject || '(konu yok)')}</h3><small>${esc(msg.from.name || '')} &lt;${esc(msg.from.address)}&gt; · ${new Date(msg.date).toLocaleString('tr-TR')} · ${esc(P.name)}</small>
+        <div class="row"><button class="btn small" data-a="reply">↩ Yanıtla</button><button class="btn small" data-a="fwd">↪ İlet</button><button class="btn small ghost" data-a="open">Posta’da aç</button><button class="btn small ghost" data-a="task">☑ Görev yap</button></div></header>
+        <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>`;
+      v.querySelector('iframe').srcdoc = `<base target="_blank"><style>body{font:14px/1.55 system-ui,sans-serif;color:#1d1f25;margin:16px}img{max-width:100%}</style>${msg.html || `<pre style="white-space:pre-wrap;font:inherit">${esc(msg.text || '')}</pre>`}`;
+      v.querySelector('.row').onclick = async e => {
+        const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+        if (a === 'reply' || a === 'fwd') openCompose({ mode: a === 'reply' ? 'reply' : 'forward', source: msg, provider: P.id });
+        if (a === 'open') { const { openMessageById } = await import('./mail.js'); openMessageById(x.id, P.id); }
+        if (a === 'task') { const { createTask } = await import('./tasks.js'); await createTask({ title: msg.subject || '(konu yok)', myDay: true, source: { kind: 'mail', id: x.id, provider: P.id, subject: msg.subject } }); toast('Görev oluşturuldu'); }
+      };
+    } catch (e) { v.innerHTML = `<p class="msg err" style="padding:20px">E-posta açılamadı: ${esc(e.message)}</p>`; }
+  }
+  load(false);
+  st.poll = setInterval(() => { if (!document.hidden && st.root.isConnected && !st.root.hidden && st.ch === 'inbox') load(false); }, 30000);
+}
+const relWhen = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }); };

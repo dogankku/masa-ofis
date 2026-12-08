@@ -80,3 +80,12 @@ GitHub Pages'e doğrudan konabilir.
   - **Şirket:** şirket bilgileri, yükümlülük takvimi (tekrarlı), belgeler (bitiş tarihi), kurul toplantıları ve karar tutanağı.
   - Örnek verilerle (TL) ya da boş başlama; veriler buluta eşitlenir (belgelerin dosyaları cihazda kalır).
 - **Görünüm:** açık / koyu / sistem teması, vurgu rengi (hazır ya da özel), yazı boyutu, başlık yazı tipi, cam ya da düz kartlar, köşeler, sıklık, sakin hareket.
+
+## v0.9 — Office eksikleri, arama, tek gelen kutusu, tarayıcı, e-imza kaydı
+- **Word:** gerçek sayfa görünümü (ayrı sayfalar, her sayfada üst/alt bilgi ve numara; Akış görünümü de var) ve **adres mektup birleştirme** (Postalar sekmesi: Masa Ofis tablosu ya da Excel/CSV listesi, alan ekleme, önizleme, tek belgede birleştirme, kişiye özel e-posta gönderimi).
+- **Excel:** üç renk ölçeği, eksi değerleri de gösteren veri çubukları, ▲▶▼ simge kümeleri, en büyük/küçük N, ortalamanın üstü/altı; **sayfa koruması** (isteğe bağlı şifre, kilidi açık hücreler, yapı ve biçim kilidi).
+- **PowerPoint:** **asıl slayt** (logo/filigran, alt bilgi, tarih, slayt numarası), **Morph** geçişi, sunumu **videoya aktarma** (MP4 ya da WebM).
+- **Uygulama genelinde arama** (Ctrl+K): belgeler, tablolar, sunumlar, notlar, görevler, yapışkan notlar, takvim, kişiler, şirket verisi, PDF içerikleri ve e-postalar; Türkçe karakter duyarsız, vurgulu alıntı.
+- **Tek gelen kutusu** (Mesajlar › Tümü): bağlı e-posta hesapları, Telegram sohbetleri ve gönderilen WhatsApp/X mesajları tek listede.
+- **Belge tarayıcı** (PDF › Belge tara): kamera ya da fotoğraf, otomatik kenar bulma, perspektif düzeltme, belge/gri/siyah-beyaz filtre, çok sayfa, isteğe bağlı OCR.
+- **PDF e-imza kaydı:** imzalı PDF'in sonuna imza kayıt sayfası, doğrulama kodu ve SHA-256 parmak izi; herkese açık doğrulama sayfası `dogrula.html`. Basit elektronik imzadır; 5070 sayılı Kanun'daki güvenli e-imza yerine geçmez.
