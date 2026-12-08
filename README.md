@@ -67,3 +67,16 @@ GitHub Pages'e doğrudan konabilir.
 - **Yeni formüller:** `KDV`, `KDVLİ`, `KDVSİZ`, `YAZIYLA`.
 - **Yapışkan notlar:** renkli, sürüklenebilir, boyutlandırılabilir notlar; ana sayfada şerit.
 - **Posta:** imza (logo dahil), gelen kutusu kuralları (sunucuda), zamanlanmış gönderim, toplantı daveti gönderme ve Katılacağım/Belki/Hayır yanıtı.
+
+## v0.8 — Şirket paneli ve görünüm ayarları
+- **Şirket paneli** (`#sirket`): küçük işletmeler için arka ofis.
+  - **Özet:** toplam bakiye, kategorisiz hareketler, bugün çalışanlar, kart harcaması, aylık net harcama, nakit ömrü, gecikmiş faturalar; önceki döneme göre gelir/harcama grafiği (7/30/90 gün); bordro durumu; Görevler ile ortak yapılacaklar; son e-postalar; kurul toplantısı ve beyanname takvimi.
+  - **Analiz:** 12 aylık gelir-gider, kategori dağılımı, işe alım ekleyerek nakit ömrü planlayıcı.
+  - **Banka:** hesaplar, hareketler, tek tek / toplu / otomatik kategorileme (geri al), transfer, Excel/CSV ekstre içe aktarma (Türk bankası biçimleri, tekrar kontrolü), Excel'e aktarma.
+  - **Kartlar:** harcama-limit çubuğu, dondurma, limit.
+  - **Faturalar:** taslak → gönderildi → gecikmiş → ödendi, KDV'li kalemler, yazdır/PDF (yazıyla tutar), e-postayla gönder, tahsilatı banka hareketine işleme.
+  - **Ekip:** çalışanlar, kıdeme göre yıllık izin hakkı, izin onay/red (takvime eklenir), organizasyon şeması.
+  - **Bordro:** 2026 gelir vergisi dilimleri, SGK, damga vergisi ve asgari ücret istisnasıyla brütten nete; onay → bankaya gönderildi → ödendi; ücret pusulası, Excel ve banka talimatı.
+  - **Şirket:** şirket bilgileri, yükümlülük takvimi (tekrarlı), belgeler (bitiş tarihi), kurul toplantıları ve karar tutanağı.
+  - Örnek verilerle (TL) ya da boş başlama; veriler buluta eşitlenir (belgelerin dosyaları cihazda kalır).
+- **Görünüm:** açık / koyu / sistem teması, vurgu rengi (hazır ya da özel), yazı boyutu, başlık yazı tipi, cam ya da düz kartlar, köşeler, sıklık, sakin hareket.

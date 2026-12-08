@@ -9,6 +9,9 @@ import { openShare, fetchShared, saveShared, sharedWithMe, rememberShared, forge
 import { showTasks, todayTasks, startTaskReminders, rerenderTasks, createTask } from './tasks.js';
 import { showStickies, stickyStrip, rerenderStickies, createSticky } from './sticky.js';
 import { confirmBox } from './ui.js';
+import { showCompany, destroyCharts } from './company.js';
+import { applyAppearance, openAppearance } from './appearance.js';
+import { load as loadCompany } from './company-data.js';
 import { initAccountUI } from './account.js';
 import { handleCallback, onMs } from './ms.js';
 import { gHandleCallback, onGoogle } from './google.js';
@@ -329,7 +332,7 @@ window.addEventListener('beforeunload', () => current && saveNow());
 function showView(name) {
   if ($('notes').hidden === false && name !== 'notes') flushNotes();
   if (name !== 'messages') stopMessages();
-  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'pdf', 'messages', 'tasks', 'sticky', 'editor']) $(v).hidden = v !== name;
+  for (const v of ['home', 'files', 'mail', 'calendar', 'people', 'notes', 'pdf', 'messages', 'tasks', 'sticky', 'company', 'editor']) $(v).hidden = v !== name;
   $('topbar').hidden = name === 'editor';
 }
 function markRail(key) {
@@ -338,6 +341,8 @@ function markRail(key) {
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'ana';
   if (h.startsWith('paylas/')) { const t = h.slice(7); if (current?.shared?.token !== t) openShared(t); return; }
+  if (h === 'sirket' || h.startsWith('sirket/')) { closeEditor(); showView('company'); markRail('sirket'); document.title = 'Şirket – Masa Ofis'; showCompany($('company'), h.split('/')[1]); return; }
+  destroyCharts();
   if (h.startsWith('f/')) { const f = h.slice(2); if (current?.file.id !== f) openFile(f); markRail(''); return; }
   if (!ROUTES[h] && h.length > 6) { location.replace('#f/' + h); return; } // eski bağlantılar
   closeEditor();
@@ -355,7 +360,7 @@ function route() {
   if (view === 'pdf') showPdf($('pdf'), { createDoc: (title, html) => createFile('doc', title, { html }) });
   if (view === 'notes') { const id = sessionStorage.getItem('masa-ofis-open-note'); sessionStorage.removeItem('masa-ofis-open-note'); showNotes($('notes'), id); }
 }
-function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); rerenderTasks(); rerenderStickies(); }
+function refresh() { if (!$('home').hidden) renderHome(); if (!$('files').hidden) renderFiles(); rerenderTasks(); rerenderStickies(); if (!$('company').hidden && !$('company').contains(document.activeElement) && !document.querySelector('dialog[open]')) loadCompany().then(() => showCompany($('company'), location.hash.split('/')[1])); }
 window.addEventListener('hashchange', route);
 
 // ---------- Komut paleti (Ctrl+K) ----------
@@ -372,6 +377,11 @@ async function openPalette(prefill = '') {
     { g: 'Oluştur', t: 'Şablondan oluştur', k: 'şablon dilekçe fatura cv özgeçmiş bütçe resmi yazı teklif', c: 'var(--c-home)', l: '❖', run: () => openTemplates() },
     { g: 'Oluştur', t: 'Yeni görev', k: 'yeni görev yapılacak todo', c: 'var(--c-task)', l: '☑', run: async () => { await createTask({ title: 'Yeni görev', myDay: true }); location.hash = '#gorevler'; } },
     { g: 'Oluştur', t: 'Yeni yapışkan not', k: 'yeni yapışkan not post-it sticky', c: 'var(--c-sticky)', l: '🗒', run: async () => { const n = await createSticky(); sessionStorage.setItem('masa-ofis-open-sticky', n.id); location.hash = '#yapiskan'; if (!$('sticky').hidden) showStickies($('sticky'), n.id); } },
+    { g: 'Git', t: 'Şirket paneli', k: 'şirket panel banka hesap kart fatura bordro maaş ekip izin runway nakit', c: '#34d399', l: '🏛', run: () => location.hash = '#sirket' },
+    { g: 'Git', t: 'Bordro', k: 'bordro maaş ödeme sgk', c: '#34d399', l: '💳', run: () => location.hash = '#sirket/bordro' },
+    { g: 'Git', t: 'Faturalar', k: 'fatura alacak tahsilat', c: '#34d399', l: '🧾', run: () => location.hash = '#sirket/faturalar' },
+    { g: 'Git', t: 'Banka hareketleri', k: 'banka hareket ekstre kategori', c: '#34d399', l: '₺', run: () => location.hash = '#sirket/banka' },
+    { g: 'Ayarlar', t: 'Görünüm: tema ve renkler', k: 'görünüm tema açık koyu renk yazı boyutu karanlık mod', c: 'var(--accent)', l: '◐', run: () => openAppearance() },
     { g: 'Git', t: 'Görevler', k: 'görevler yapılacaklar to do', c: 'var(--c-task)', l: '☑', run: () => location.hash = '#gorevler' },
     { g: 'Git', t: 'Yapışkan notlar', k: 'yapışkan notlar post-it pano', c: 'var(--c-sticky)', l: '🗒', run: () => location.hash = '#yapiskan' },
     { g: 'Oluştur', t: 'Yeni e-posta', k: 'yeni eposta mail outlook', c: 'var(--c-mail)', l: '@', run: () => openCompose() },
@@ -429,6 +439,8 @@ onGoogle(() => { if (!$('home').hidden) renderWidgets(); });
 handleCallback().then(ret => { if (ret) { toast('Microsoft hesabı bağlandı'); localStorage.setItem('masa-ofis-mail-active', 'outlook'); history.replaceState(null, '', ret); } })
   .catch(e => toast('Microsoft girişi başarısız: ' + e.message))
   .finally(() => route());
+applyAppearance();
+$('appearBtn').onclick = () => openAppearance();
 initCloud();
 startReminders();
 startTaskReminders();
